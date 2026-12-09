@@ -2,6 +2,8 @@
 //!
 //! This crate intentionally contains no model runtime or network access yet.
 
+pub mod model;
+
 /// Stable identifier for a single Core request.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RequestId(String);
@@ -10,10 +12,7 @@ impl RequestId {
     /// Creates an identifier after validating its basic shape.
     pub fn new(value: impl Into<String>) -> Result<Self, CoreError> {
         let value = value.into();
-        if value.is_empty() || value.len() > 128 {
-            return Err(CoreError::InvalidRequestId);
-        }
-        if value.chars().any(char::is_control) {
+        if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) {
             return Err(CoreError::InvalidRequestId);
         }
         Ok(Self(value))
@@ -71,10 +70,7 @@ mod tests {
 
     #[test]
     fn rejects_control_characters() {
-        assert_eq!(
-            RequestId::new("req\n001"),
-            Err(CoreError::InvalidRequestId)
-        );
+        assert_eq!(RequestId::new("req\n001"), Err(CoreError::InvalidRequestId));
     }
 
     #[test]
