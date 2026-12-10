@@ -5,6 +5,7 @@
 pub mod conversation;
 pub mod model;
 pub mod model_manager;
+pub mod model_registry;
 pub mod runtime;
 pub mod task;
 
