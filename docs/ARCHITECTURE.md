@@ -88,8 +88,16 @@ This verifies file integrity against the supplied checksum, not the authenticity
 
 ## Proposed next steps
 
-1. Add trusted model provenance and license verification; file hashes alone do not authenticate publishers or licenses.
-2. Select and integrate a production local inference runtime with verified platform support and model licensing.
-3. Add resource-aware loading/unloading and memory-budget enforcement behind a runtime interface.
+1. Implement a concrete llama.cpp-backed adapter behind the runtime contract, after validating platform support and dependency licensing.
+2. Add trusted model provenance and license verification; file hashes alone do not authenticate publishers or licenses.
+3. Enforce resource-aware loading/unloading and memory budgets in the concrete backend.
 4. Add persistent conversation and model-catalog storage with migration tests.
 5. Connect the Flutter shell to the Core through a narrow platform bridge and add end-to-end tests using a redistributable test model where licensing permits.
+
+
+## Local inference runtime contract
+
+The Core defines a platform-independent LocalModelRuntime interface for backend identity, device capabilities, resource-bounded model loading, unloading, and incremental generation with cooperative cancellation. Loading receives a VerifiedArtifact that owns the same open file handle used during checksum verification, avoiding a simple path-reopen substitution race.
+
+This is an interface contract, not a connected inference engine. No llama.cpp binding, GPU backend, model parser, memory allocator, or working local generation path is included yet. A concrete backend must enforce its own parser limits and memory budget, validate context-window constraints, and correctly implement cancellation.
+
