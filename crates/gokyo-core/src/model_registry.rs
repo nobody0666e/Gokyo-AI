@@ -61,11 +61,10 @@ impl ModelReleaseRecord {
         }
 
         if self.model_id.len() > 128
-            || !self.model_id.chars().all(|ch| {
-                ch.is_ascii_lowercase()
-                    || ch.is_ascii_digit()
-                    || "-_.".contains(ch)
-            })
+            || !self
+                .model_id
+                .chars()
+                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || "-_.".contains(ch))
         {
             return Err(RegistryError::InvalidModelId);
         }
@@ -77,7 +76,10 @@ impl ModelReleaseRecord {
             return Err(RegistryError::InvalidSourceUri);
         }
 
-        if !self.artifact_filename.to_ascii_lowercase().ends_with(".gguf")
+        if !self
+            .artifact_filename
+            .to_ascii_lowercase()
+            .ends_with(".gguf")
             || self.artifact_filename.contains('/')
             || self.artifact_filename.contains('\\')
             || self.artifact_filename == ".gguf"
@@ -93,9 +95,11 @@ impl ModelReleaseRecord {
             return Err(RegistryError::InvalidChecksum);
         }
 
-        if self.license_uri.as_deref().is_some_and(|uri| {
-            !uri.starts_with("https://") || uri.chars().any(char::is_whitespace)
-        }) {
+        if self
+            .license_uri
+            .as_deref()
+            .is_some_and(|uri| !uri.starts_with("https://") || uri.chars().any(char::is_whitespace))
+        {
             return Err(RegistryError::InvalidLicenseUri);
         }
 
@@ -110,7 +114,10 @@ impl ModelReleaseRecord {
         if self.license_id.as_deref().map_or(true, str::is_empty)
             || self.license_uri.as_deref().map_or(true, str::is_empty)
             || self.provenance_evidence.is_empty()
-            || self.provenance_evidence.iter().any(|item| item.trim().is_empty())
+            || self
+                .provenance_evidence
+                .iter()
+                .any(|item| item.trim().is_empty())
             || self.redistribution == RedistributionStatus::Unknown
         {
             return Err(RegistryError::InsufficientApprovalEvidence);
@@ -260,10 +267,15 @@ mod tests {
     #[test]
     fn registers_immutable_discovered_release() {
         let mut registry = ModelRegistry::new();
-        registry.register_discovered(record()).expect("valid record");
+        registry
+            .register_discovered(record())
+            .expect("valid record");
         assert_eq!(registry.len(), 1);
         assert_eq!(
-            registry.get("publisher-tiny-model", "1.0.0").unwrap().review_state,
+            registry
+                .get("publisher-tiny-model", "1.0.0")
+                .unwrap()
+                .review_state,
             ModelReviewState::Discovered
         );
         assert_eq!(
@@ -288,7 +300,9 @@ mod tests {
         let mut registry = ModelRegistry::new();
         let mut incomplete = record();
         incomplete.license_id = None;
-        registry.register_discovered(incomplete).expect("metadata shape");
+        registry
+            .register_discovered(incomplete)
+            .expect("metadata shape");
         registry
             .set_review_state(
                 "publisher-tiny-model",
@@ -297,11 +311,7 @@ mod tests {
             )
             .expect("begin review");
         assert_eq!(
-            registry.set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved
-            ),
+            registry.set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved),
             Err(RegistryError::InsufficientApprovalEvidence)
         );
     }
