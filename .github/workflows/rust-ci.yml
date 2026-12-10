@@ -55,7 +55,7 @@ jobs:
 
   llama-cpu-feature-check:
     name: llama.cpp CPU feature build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Check out repository
