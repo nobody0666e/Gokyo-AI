@@ -59,8 +59,8 @@ These are foundational contracts, not a connected AI runtime. No production mode
 
 ## Proposed next steps
 
-1. Establish CI for formatting, linting, and tests.
-2. Add Flutter application scaffold.
-3. Add a local Core bridge.
-4. Implement model adapter interface.
-5. Add persistence and conversation flow.
+1. Complete CI verification for the conversation engine.
+2. Define an asynchronous model execution boundary with cancellation and streaming semantics.
+3. Add a real local model adapter behind the existing contract.
+4. Add conversation persistence and migration tests.
+5. Connect the Flutter shell to the Core through a narrow platform bridge.
