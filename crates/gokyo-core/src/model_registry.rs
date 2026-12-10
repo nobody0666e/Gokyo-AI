@@ -5,6 +5,36 @@
 
 use std::collections::BTreeMap;
 
+fn is_basic_https_uri(uri: &str) -> bool {
+    if !uri.starts_with("https://")
+        || uri.len() > 2048
+        || uri.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return false;
+    }
+
+    let remainder = &uri["https://".len()..];
+    let authority = remainder
+        .split(|ch| ch == '/' || ch == '?' || ch == '#')
+        .next()
+        .unwrap_or_default();
+
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+
+    let host = if authority.starts_with('[') {
+        authority
+            .split_once(']')
+            .map(|(host, _)| host)
+            .unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+
+    !host.is_empty() && !host.starts_with('.')
+}
+
 /// Review state for a specific immutable model release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelReviewState {
@@ -69,11 +99,17 @@ impl ModelReleaseRecord {
             return Err(RegistryError::InvalidModelId);
         }
 
-        if !self.source_uri.starts_with("https://")
-            || self.source_uri.chars().any(char::is_whitespace)
-            || self.source_uri.len() > 2048
-        {
+        if !is_basic_https_uri(&self.source_uri) {
             return Err(RegistryError::InvalidSourceUri);
+        }
+
+        if self.release_version.len() > 128
+            || self.release_version.chars().any(char::is_whitespace)
+            || self.release_version.chars().any(char::is_control)
+            || self.publisher.len() > 256
+            || self.publisher.chars().any(char::is_control)
+        {
+            return Err(RegistryError::MissingRequiredField);
         }
 
         if !self
@@ -83,6 +119,7 @@ impl ModelReleaseRecord {
             || self.artifact_filename.contains('/')
             || self.artifact_filename.contains('\\')
             || self.artifact_filename == ".gguf"
+            || self.artifact_filename.len() > 255
         {
             return Err(RegistryError::InvalidArtifactFilename);
         }
@@ -98,7 +135,7 @@ impl ModelReleaseRecord {
         if self
             .license_uri
             .as_deref()
-            .is_some_and(|uri| !uri.starts_with("https://") || uri.chars().any(char::is_whitespace))
+            .is_some_and(|uri| !is_basic_https_uri(uri))
         {
             return Err(RegistryError::InvalidLicenseUri);
         }
@@ -117,7 +154,7 @@ impl ModelReleaseRecord {
             || self
                 .provenance_evidence
                 .iter()
-                .any(|item| item.trim().is_empty())
+                .any(|item| !is_basic_https_uri(item))
             || self.redistribution == RedistributionStatus::Unknown
         {
             return Err(RegistryError::InsufficientApprovalEvidence);
@@ -230,6 +267,21 @@ impl ModelRegistry {
 
         record.review_state = next;
         Ok(())
+    }
+
+    /// Iterates immutable release records in stable model/version order.
+    pub fn iter(&self) -> impl Iterator<Item = &ModelReleaseRecord> {
+        self.releases.values()
+    }
+
+    /// Iterates releases currently in the requested review state.
+    pub fn iter_by_state(
+        &self,
+        state: ModelReviewState,
+    ) -> impl Iterator<Item = &ModelReleaseRecord> {
+        self.releases
+            .values()
+            .filter(move |record| record.review_state == state)
     }
 
     pub fn len(&self) -> usize {
@@ -357,6 +409,65 @@ mod tests {
         assert_eq!(
             registry.set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved),
             Err(RegistryError::InsufficientApprovalEvidence)
+        );
+    }
+
+    #[test]
+    fn rejects_https_uris_without_a_host_or_with_userinfo() {
+        let mut invalid = record();
+        invalid.source_uri = "https:///missing-host".to_owned();
+        assert_eq!(invalid.validate(), Err(RegistryError::InvalidSourceUri));
+
+        let mut invalid = record();
+        invalid.source_uri = "https://user@example.org/model".to_owned();
+        assert_eq!(invalid.validate(), Err(RegistryError::InvalidSourceUri));
+    }
+
+    #[test]
+    fn approval_requires_https_provenance_evidence() {
+        let mut registry = ModelRegistry::new();
+        let mut item = record();
+        item.provenance_evidence = vec!["unverified-note".to_owned()];
+        registry.register_discovered(item).expect("record shape");
+        registry
+            .set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::UnderReview,
+            )
+            .expect("begin review");
+        assert_eq!(
+            registry.set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::Approved
+            ),
+            Err(RegistryError::InsufficientApprovalEvidence)
+        );
+    }
+
+    #[test]
+    fn iterates_releases_in_stable_order_and_filters_review_state() {
+        let mut registry = ModelRegistry::new();
+        let mut second = record();
+        second.model_id = "publisher-zeta-model".to_owned();
+        registry
+            .register_discovered(second)
+            .expect("register second");
+        registry
+            .register_discovered(record())
+            .expect("register first");
+
+        let ids = registry
+            .iter()
+            .map(|item| item.model_id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["publisher-tiny-model", "publisher-zeta-model"]);
+        assert_eq!(
+            registry
+                .iter_by_state(ModelReviewState::Discovered)
+                .count(),
+            2
         );
     }
 
