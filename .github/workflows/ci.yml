@@ -37,3 +37,28 @@ jobs:
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets
+
+  flutter:
+    name: Flutter application
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/gokyo_flutter
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Run widget tests
+        run: flutter test
