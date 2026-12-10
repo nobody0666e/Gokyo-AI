@@ -3,13 +3,32 @@ name: Rust CI
 on:
   push:
     branches: [main, develop]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
   pull_request:
     branches: [main, develop]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
 
 permissions:
   contents: read
 
 jobs:
+  core-msrv:
+    name: Core MSRV (Rust 1.75)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.75
+        uses: dtolnay/rust-toolchain@1.75.0
+
+      - name: Check workspace on declared MSRV
+        run: cargo check --workspace --all-targets
+
   core:
     name: Core checks
     runs-on: ubuntu-latest
@@ -37,6 +56,7 @@ jobs:
   llama-cpu-feature-check:
     name: llama.cpp CPU feature build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -48,6 +68,9 @@ jobs:
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache llama.cpp build
+        uses: Swatinem/rust-cache@v2
 
       - name: Check llama.cpp feature build
         run: cargo check -p gokyo-runtime-llama --features llama-cpp
