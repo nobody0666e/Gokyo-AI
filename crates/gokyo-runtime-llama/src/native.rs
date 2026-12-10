@@ -196,7 +196,7 @@ impl RuntimeEngine for NativeLlamaEngine {
             return Err(RuntimeError::ResourceLimitExceeded);
         }
 
-        let batch_capacity = loaded.context_window.min(MAX_BATCH_TOKENS).max(1);
+        let batch_capacity = loaded.context_window.clamp(1, MAX_BATCH_TOKENS);
         let context_params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(loaded.context_window))
             .with_n_batch(batch_capacity);
