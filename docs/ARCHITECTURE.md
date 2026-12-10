@@ -88,7 +88,7 @@ This verifies file integrity against the supplied checksum, not the authenticity
 
 ## Proposed next steps
 
-1. Prototype the isolated `gokyo-runtime-llama` adapter using the candidate and acceptance gates in [ADR-0001](adr/0001-local-inference-backend.md); keep native dependencies out of `gokyo-core`.
+1. Complete the isolated `gokyo-runtime-llama` prototype using the candidate and acceptance gates in [ADR-0001](adr/0001-local-inference-backend.md); keep native dependencies out of `gokyo-core`. The workspace crate currently exists as a feature-gated scaffold only.
 2. Add trusted model provenance and license verification; file hashes alone do not authenticate publishers or licenses.
 3. Enforce resource-aware loading/unloading and memory budgets in the concrete backend.
 4. Add persistent conversation and model-catalog storage with migration tests.
@@ -99,5 +99,7 @@ This verifies file integrity against the supplied checksum, not the authenticity
 
 The Core defines a platform-independent LocalModelRuntime interface for backend identity, device capabilities, resource-bounded model loading, unloading, and incremental generation with cooperative cancellation. Loading receives a VerifiedArtifact that owns the same open file handle used during checksum verification, avoiding a simple path-reopen substitution race.
 
-This is an interface contract, not a connected inference engine. No llama.cpp binding, GPU backend, model parser, memory allocator, or working local generation path is included yet. A concrete backend must enforce its own parser limits and memory budget, validate context-window constraints, and correctly implement cancellation.
+This is an interface contract, not a connected inference engine. The repository now contains a separate `crates/gokyo-runtime-llama` scaffold with `llama-cpp-2 = 0.1.161` as an optional, default-disabled dependency. Its availability API explicitly reports that the adapter is not implemented. No llama.cpp model loading, GPU backend, model parser, memory allocator, or working local generation path is included yet. A concrete backend must enforce its own parser limits and memory budget, validate context-window constraints, and correctly implement cancellation.
+
+The candidate binding's documented model loader accepts a filesystem path rather than Gokyo's verified open file handle. The adapter must not reopen the original artifact path. The current design gate is to copy from the verified handle into a private, exclusively-created staging artifact, verify the staged bytes again, protect the staging path for the native model lifetime, and clean it up after unload. This design still requires implementation and security tests.
 
