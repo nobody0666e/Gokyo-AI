@@ -131,6 +131,7 @@ fn create_private_child(root: &Path) -> Result<(PathBuf, PathBuf), StagingError>
         let directory = root.join(format!("gokyo-stage-{}-{id}", std::process::id()));
         match fs::create_dir(&directory) {
             Ok(()) => {
+                let mut cleanup = DirectoryCleanup(Some(directory.clone()));
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
@@ -138,6 +139,7 @@ fn create_private_child(root: &Path) -> Result<(PathBuf, PathBuf), StagingError>
                         .map_err(|error| StagingError::Io(error.to_string()))?;
                 }
                 let path = directory.join("model.gguf");
+                cleanup.0 = None;
                 return Ok((directory, path));
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
