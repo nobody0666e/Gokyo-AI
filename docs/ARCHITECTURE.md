@@ -99,9 +99,9 @@ This verifies file integrity against the supplied checksum, not the authenticity
 
 The Core defines a platform-independent LocalModelRuntime interface for backend identity, device capabilities, resource-bounded model loading, unloading, and incremental generation with cooperative cancellation. Loading receives a VerifiedArtifact that owns the same open file handle used during checksum verification, avoiding a simple path-reopen substitution race.
 
-This is an interface contract, not a connected inference engine. The repository now contains a separate `crates/gokyo-runtime-llama` scaffold with `llama-cpp-2 = 0.1.161` as an optional, default-disabled dependency. Its availability API explicitly reports that the adapter is not implemented. No llama.cpp model loading, GPU backend, model parser, memory allocator, or working local generation path is included yet. A concrete backend must enforce its own parser limits and memory budget, validate context-window constraints, and correctly implement cancellation.
+This is an interface contract, not a connected inference engine. The repository now contains a separate `crates/gokyo-runtime-llama` implementation with `llama-cpp-2 = 0.1.161` behind an optional, default-disabled feature. It includes verified-handle staging, CPU-only GGUF loading, bounded raw-text token generation, streaming UTF-8 text deltas, and cooperative cancellation. The backend status is explicitly `GenerationImplementedUnverified`: a real-model prompt/response smoke test and full lifecycle acceptance have not yet passed. GPU support, chat templates, configurable sampling, and a production memory-accounting strategy are not included.
 
-The candidate binding's documented model loader accepts a filesystem path rather than Gokyo's verified open file handle. The adapter must not reopen the original artifact path. The current design gate is to copy from the verified handle into a private, exclusively-created staging artifact, verify the staged bytes again, protect the staging path for the native model lifetime, and clean it up after unload. This design still requires implementation and security tests.
+The candidate binding's documented model loader accepts a filesystem path rather than Gokyo's verified open file handle. The adapter must not reopen the original artifact path. The current design gate is to copy from the verified handle into a private, exclusively-created staging artifact, verify the staged bytes again, protect the staging path for the native model lifetime, and clean it up after unload. The staging primitive is implemented and has automated tests, but its security acceptance remains incomplete: platform-specific ACL enforcement, crash recovery, hostile writable-root races, and native loader lifetime tests remain open.
 
 
 
@@ -113,5 +113,9 @@ into an exclusively-created child directory below an application-owned staging
 root, recalculates byte count and SHA-256, and owns cleanup through an RAII
 guard. The staging root must be private and trusted; platform-specific ACL
 enforcement, crash recovery, concurrency hardening, and native backend lifetime
-integration remain open acceptance work. This does not yet enable llama.cpp
-inference.
+integration remain open acceptance work. This staging path is used by the experimental CPU inference adapter. It does not by itself establish that a real model can generate valid responses.
+
+
+## Model registry
+
+The proposed trust, provenance, license, acquisition, and per-device lifecycle contract is documented in [docs/model-registry.md](model-registry.md). This is a specification only; registry APIs, persistent catalog storage, download management, and user-facing model management are not yet implemented.
