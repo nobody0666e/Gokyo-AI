@@ -377,8 +377,8 @@ mod tests {
     #[test]
     fn reports_missing_artifact() {
         let mut model = spec();
-        model.artifact_path = std::env::temp_dir()
-            .join(format!("gokyo-missing-{}.gguf", std::process::id()));
+        model.artifact_path =
+            std::env::temp_dir().join(format!("gokyo-missing-{}.gguf", std::process::id()));
 
         assert_eq!(
             verify_artifact(&model),
