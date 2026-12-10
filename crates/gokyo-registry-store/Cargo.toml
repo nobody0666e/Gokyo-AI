@@ -1,0 +1,14 @@
+[package]
+name = "gokyo-registry-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Persistent SQLite storage for the Gokyo model registry."
+
+[dependencies]
+gokyo-core = { path = "../gokyo-core" }
+rusqlite = { version = "=0.31.0", features = ["bundled"] }
+
+[lints]
+workspace = true
