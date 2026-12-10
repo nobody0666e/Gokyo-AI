@@ -1,0 +1,369 @@
+//! Trust and provenance metadata for immutable model releases.
+//!
+//! This is an in-memory policy/catalog foundation. It does not download,
+//! persist, cryptographically authenticate publishers, or load model files.
+
+use std::collections::BTreeMap;
+
+/// Review state for a specific immutable model release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelReviewState {
+    Discovered,
+    MetadataIncomplete,
+    UnderReview,
+    Approved,
+    Restricted,
+    Rejected,
+    Withdrawn,
+}
+
+/// Whether Gokyo may redistribute the exact model artifact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedistributionStatus {
+    Allowed,
+    Prohibited,
+    Unknown,
+}
+
+/// Immutable metadata for one model release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelReleaseRecord {
+    pub model_id: String,
+    pub display_name: String,
+    pub publisher: String,
+    pub source_uri: String,
+    pub release_version: String,
+    pub artifact_filename: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub license_id: Option<String>,
+    pub license_uri: Option<String>,
+    pub redistribution: RedistributionStatus,
+    pub intended_use: String,
+    pub provenance_evidence: Vec<String>,
+    pub review_state: ModelReviewState,
+}
+
+impl ModelReleaseRecord {
+    /// Validates basic metadata shape. This does not establish truth or trust.
+    pub fn validate(&self) -> Result<(), RegistryError> {
+        for value in [
+            self.model_id.as_str(),
+            self.display_name.as_str(),
+            self.publisher.as_str(),
+            self.release_version.as_str(),
+            self.artifact_filename.as_str(),
+            self.intended_use.as_str(),
+        ] {
+            if value.trim().is_empty() {
+                return Err(RegistryError::MissingRequiredField);
+            }
+        }
+
+        if self.model_id.len() > 128
+            || !self.model_id.chars().all(|ch| {
+                ch.is_ascii_lowercase()
+                    || ch.is_ascii_digit()
+                    || "-_.".contains(ch)
+            })
+        {
+            return Err(RegistryError::InvalidModelId);
+        }
+
+        if !self.source_uri.starts_with("https://")
+            || self.source_uri.chars().any(char::is_whitespace)
+            || self.source_uri.len() > 2048
+        {
+            return Err(RegistryError::InvalidSourceUri);
+        }
+
+        if !self.artifact_filename.to_ascii_lowercase().ends_with(".gguf")
+            || self.artifact_filename.contains('/')
+            || self.artifact_filename.contains('\\')
+            || self.artifact_filename == ".gguf"
+        {
+            return Err(RegistryError::InvalidArtifactFilename);
+        }
+
+        if self.size_bytes == 0 {
+            return Err(RegistryError::InvalidArtifactSize);
+        }
+
+        if self.sha256.len() != 64 || !self.sha256.chars().all(|ch| ch.is_ascii_hexdigit()) {
+            return Err(RegistryError::InvalidChecksum);
+        }
+
+        if self.license_uri.as_deref().is_some_and(|uri| {
+            !uri.starts_with("https://") || uri.chars().any(char::is_whitespace)
+        }) {
+            return Err(RegistryError::InvalidLicenseUri);
+        }
+
+        if self.review_state == ModelReviewState::Approved {
+            self.validate_approval_evidence()?;
+        }
+
+        Ok(())
+    }
+
+    fn validate_approval_evidence(&self) -> Result<(), RegistryError> {
+        if self.license_id.as_deref().is_none_or(str::is_empty)
+            || self.license_uri.as_deref().is_none_or(str::is_empty)
+            || self.provenance_evidence.is_empty()
+            || self.provenance_evidence.iter().any(|item| item.trim().is_empty())
+            || self.redistribution == RedistributionStatus::Unknown
+        {
+            return Err(RegistryError::InsufficientApprovalEvidence);
+        }
+        Ok(())
+    }
+}
+
+/// Errors from the model release registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegistryError {
+    MissingRequiredField,
+    InvalidModelId,
+    InvalidSourceUri,
+    InvalidArtifactFilename,
+    InvalidArtifactSize,
+    InvalidChecksum,
+    InvalidLicenseUri,
+    InsufficientApprovalEvidence,
+    DuplicateRelease,
+    UnknownRelease,
+    InvalidReviewTransition,
+}
+
+/// In-memory index of immutable model releases.
+#[derive(Debug, Default)]
+pub struct ModelRegistry {
+    releases: BTreeMap<(String, String), ModelReleaseRecord>,
+}
+
+impl ModelRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a release as discovered metadata. Existing release records cannot
+    /// be overwritten; changed bytes or metadata require a new version.
+    pub fn register_discovered(
+        &mut self,
+        mut record: ModelReleaseRecord,
+    ) -> Result<(), RegistryError> {
+        record.review_state = ModelReviewState::Discovered;
+        record.validate()?;
+        let key = (record.model_id.clone(), record.release_version.clone());
+        if self.releases.contains_key(&key) {
+            return Err(RegistryError::DuplicateRelease);
+        }
+        self.releases.insert(key, record);
+        Ok(())
+    }
+
+    pub fn get(&self, model_id: &str, release_version: &str) -> Option<&ModelReleaseRecord> {
+        self.releases
+            .get(&(model_id.to_owned(), release_version.to_owned()))
+    }
+
+    /// Changes review state without allowing evidence-free approval.
+    pub fn set_review_state(
+        &mut self,
+        model_id: &str,
+        release_version: &str,
+        next: ModelReviewState,
+    ) -> Result<(), RegistryError> {
+        let record = self
+            .releases
+            .get_mut(&(model_id.to_owned(), release_version.to_owned()))
+            .ok_or(RegistryError::UnknownRelease)?;
+
+        let allowed = match record.review_state {
+            ModelReviewState::Discovered => matches!(
+                next,
+                ModelReviewState::MetadataIncomplete
+                    | ModelReviewState::UnderReview
+                    | ModelReviewState::Rejected
+                    | ModelReviewState::Withdrawn
+            ),
+            ModelReviewState::MetadataIncomplete => matches!(
+                next,
+                ModelReviewState::UnderReview
+                    | ModelReviewState::Rejected
+                    | ModelReviewState::Withdrawn
+            ),
+            ModelReviewState::UnderReview => matches!(
+                next,
+                ModelReviewState::Approved
+                    | ModelReviewState::Restricted
+                    | ModelReviewState::Rejected
+                    | ModelReviewState::Withdrawn
+            ),
+            ModelReviewState::Approved | ModelReviewState::Restricted => matches!(
+                next,
+                ModelReviewState::UnderReview
+                    | ModelReviewState::Rejected
+                    | ModelReviewState::Withdrawn
+            ),
+            ModelReviewState::Rejected | ModelReviewState::Withdrawn => {
+                next == ModelReviewState::UnderReview
+            }
+        };
+
+        if !allowed {
+            return Err(RegistryError::InvalidReviewTransition);
+        }
+
+        if next == ModelReviewState::Approved {
+            let mut candidate = record.clone();
+            candidate.review_state = next;
+            candidate.validate_approval_evidence()?;
+        }
+
+        record.review_state = next;
+        Ok(())
+    }
+
+    pub fn len(&self) -> usize {
+        self.releases.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.releases.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record() -> ModelReleaseRecord {
+        ModelReleaseRecord {
+            model_id: "publisher-tiny-model".to_owned(),
+            display_name: "Tiny Model".to_owned(),
+            publisher: "Example Publisher".to_owned(),
+            source_uri: "https://example.org/models/tiny".to_owned(),
+            release_version: "1.0.0".to_owned(),
+            artifact_filename: "tiny-q4.gguf".to_owned(),
+            size_bytes: 4096,
+            sha256: "a".repeat(64),
+            license_id: Some("Apache-2.0".to_owned()),
+            license_uri: Some("https://example.org/license".to_owned()),
+            redistribution: RedistributionStatus::Allowed,
+            intended_use: "inference".to_owned(),
+            provenance_evidence: vec!["https://example.org/releases/1.0.0".to_owned()],
+            review_state: ModelReviewState::Discovered,
+        }
+    }
+
+    #[test]
+    fn registers_immutable_discovered_release() {
+        let mut registry = ModelRegistry::new();
+        registry.register_discovered(record()).expect("valid record");
+        assert_eq!(registry.len(), 1);
+        assert_eq!(
+            registry.get("publisher-tiny-model", "1.0.0").unwrap().review_state,
+            ModelReviewState::Discovered
+        );
+        assert_eq!(
+            registry.register_discovered(record()),
+            Err(RegistryError::DuplicateRelease)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_checksum_and_non_https_source() {
+        let mut invalid = record();
+        invalid.sha256 = "not-a-hash".to_owned();
+        assert_eq!(invalid.validate(), Err(RegistryError::InvalidChecksum));
+
+        let mut invalid = record();
+        invalid.source_uri = "http://example.org/model".to_owned();
+        assert_eq!(invalid.validate(), Err(RegistryError::InvalidSourceUri));
+    }
+
+    #[test]
+    fn cannot_approve_without_review_and_evidence() {
+        let mut registry = ModelRegistry::new();
+        let mut incomplete = record();
+        incomplete.license_id = None;
+        registry.register_discovered(incomplete).expect("metadata shape");
+        registry
+            .set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::UnderReview,
+            )
+            .expect("begin review");
+        assert_eq!(
+            registry.set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::Approved
+            ),
+            Err(RegistryError::InsufficientApprovalEvidence)
+        );
+    }
+
+    #[test]
+    fn approves_only_after_review_with_required_evidence() {
+        let mut registry = ModelRegistry::new();
+        registry.register_discovered(record()).expect("valid record");
+        registry
+            .set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::UnderReview,
+            )
+            .expect("begin review");
+        registry
+            .set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::Approved,
+            )
+            .expect("evidence-backed approval");
+        assert_eq!(
+            registry.get("publisher-tiny-model", "1.0.0").unwrap().review_state,
+            ModelReviewState::Approved
+        );
+    }
+
+    #[test]
+    fn unknown_redistribution_cannot_be_approved() {
+        let mut registry = ModelRegistry::new();
+        let mut item = record();
+        item.redistribution = RedistributionStatus::Unknown;
+        registry.register_discovered(item).expect("valid record");
+        registry
+            .set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::UnderReview,
+            )
+            .expect("begin review");
+        assert_eq!(
+            registry.set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::Approved
+            ),
+            Err(RegistryError::InsufficientApprovalEvidence)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_review_transition() {
+        let mut registry = ModelRegistry::new();
+        registry.register_discovered(record()).expect("valid record");
+        assert_eq!(
+            registry.set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::Approved
+            ),
+            Err(RegistryError::InvalidReviewTransition)
+        );
+    }
+}
