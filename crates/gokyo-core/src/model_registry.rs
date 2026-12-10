@@ -15,7 +15,7 @@ fn is_basic_https_uri(uri: &str) -> bool {
 
     let remainder = &uri["https://".len()..];
     let authority = remainder
-        .split(|ch| ch == '/' || ch == '?' || ch == '#')
+        .split(['/', '?', '#'])
         .next()
         .unwrap_or_default();
 
