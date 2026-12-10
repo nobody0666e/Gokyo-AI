@@ -1,6 +1,6 @@
 # Native llama.cpp adapter implementation plan
 
-- Status: Implementation plan validated against the pinned binding; adapter not yet implemented
+- Status: Native loader and bounded raw-text generation implemented; real-model acceptance pending
 - Date: 2026-12-10
 - Crate: `gokyo-runtime-llama`
 - Pinned dependency: `llama-cpp-2 = 0.1.161`
@@ -13,7 +13,7 @@ The current repository already has:
 - `StagedArtifact::from_verified`, which copies from that handle and rechecks size and SHA-256.
 - A feature-gated llama.cpp dependency and a CI job that compiles the `llama-cpp` feature.
 
-None of these components is a concrete inference engine. The current backend availability remains `AdapterNotImplemented`.
+The feature-gated `NativeLlamaEngine` now initializes the backend, stages and loads one GGUF model, creates a bounded context, decodes a raw-text prompt, samples tokens, streams UTF-8 text deltas, checks cooperative cancellation, and emits completion on normal termination. The public status remains `GenerationImplementedUnverified` until a real GGUF smoke test and lifecycle acceptance suite pass.
 
 ## Pinned API findings
 
@@ -38,14 +38,16 @@ The following API details were checked against the 0.1.161 documentation/source:
 - Do not introduce unsafe code or self-referential model/context storage.
 
 ### B. Bounded generation
-- Validate request size and effective context window before tokenization/decode.
-- Tokenize the raw request text. Until the core request supports role-tagged messages and generation options, do not claim chat-template compatibility.
-- Reject an empty token sequence and prompts that exceed the configured context budget.
-- Use a bounded prompt batch and a single generation context.
-- Decode prompt tokens, sample one token at a time, convert generated token pieces to UTF-8 safely, and emit text deltas.
-- Stop on the model's end-of-generation token or the explicit output limit.
-- Check cooperative cancellation between bounded decode/sample operations.
-- Emit exactly one completion event only after a normal successful stop.
+- [x] Tokenize raw request text without interpreting control-token spellings.
+- [x] Reject empty prompts and prompts that exceed the configured context budget.
+- [x] Use bounded prompt batches and one serialized generation context.
+- [x] Sample tokens, incrementally decode UTF-8 pieces, and emit text deltas.
+- [x] Stop on the model's end-of-generation token or a fixed 256-token output cap.
+- [x] Check cooperative cancellation between decode/sample operations.
+- [x] Emit completion only after normal successful termination.
+- [ ] Validate request byte/token limits independently of context window.
+- [ ] Add chat-template, role, and configurable generation contracts after CoreRequest is extended.
+- [ ] Validate behavior using a real, legally redistributable GGUF fixture.
 
 ### C. Error and resource handling
 - Map native load, context, batch, decode, sampling, and token conversion failures into stable `RuntimeError` variants/messages.
@@ -54,12 +56,14 @@ The following API details were checked against the 0.1.161 documentation/source:
 - Keep CPU-only capabilities until a separately tested GPU build and device-selection path exist.
 
 ### D. Acceptance gates
-- Feature-enabled compile and Clippy.
-- Unit tests for prompt bounds, output bounds, cancellation, end-of-generation, invalid UTF-8/token-piece handling, and error mapping.
-- A small GGUF fixture whose source, redistribution terms, and checksum provenance are recorded and reviewed.
-- A real prompt/response smoke test using that fixture.
-- Load -> generate -> unload -> reload lifecycle test.
-- Verify staged file remains present while loaded and is removed after unload.
+- [x] Feature-enabled compile.
+- [ ] Feature-enabled Clippy and test suite on CI.
+- [x] Unit tests for incremental UTF-8 decoding and invalid byte sequences.
+- [ ] Unit tests for prompt bounds, cancellation, end-of-generation, and runtime error mapping.
+- [ ] A small GGUF fixture whose source, redistribution terms, and checksum provenance are recorded and reviewed.
+- [ ] A real prompt/response smoke test using that fixture.
+- [ ] Load -> generate -> unload -> reload lifecycle test.
+- [ ] Verify staged file remains present while loaded and is removed after unload.
 - Only after these gates pass may backend availability change from `AdapterNotImplemented`.
 
 ## Explicit non-goals for the first adapter
