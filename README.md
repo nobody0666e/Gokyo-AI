@@ -30,7 +30,7 @@ scripts/              Development and CI helpers
 ## Current implementation notes
 
 - The llama.cpp adapter is experimental and CPU-only. It reports `GenerationImplementedUnverified` until a real, legally redistributable GGUF model passes prompt/response and lifecycle tests.
-- Core includes an in-memory model release registry with metadata validation and approval evidence gates. Persistent storage, audit history, acquisition, and network APIs are not implemented; see [docs/model-registry.md](docs/model-registry.md).
+- Core includes an in-memory model release policy registry. The separate `gokyo-registry-store` crate persists release metadata, provenance evidence, review states, and audit events in SQLite. Authenticated reviewer identity, tamper-evident audit storage, acquisition, and network APIs remain unimplemented; see [docs/model-registry.md](docs/model-registry.md).
 - See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implemented boundaries and remaining acceptance work.
 
 ## Development principles
