@@ -45,6 +45,7 @@ impl StagedArtifact {
         let (directory, path) = create_private_child(staging_root)?;
         let mut cleanup = DirectoryCleanup(Some(directory.clone()));
 
+        let expected = artifact.verification.clone();
         let mut source = artifact.into_file();
         let mut destination = OpenOptions::new()
             .write(true)
@@ -77,10 +78,10 @@ impl StagedArtifact {
             .map_err(|error| StagingError::Io(error.to_string()))?;
 
         let checksum_sha256 = format!("{:x}", hasher.finalize());
-        if size_bytes != artifact.verification.size_bytes {
+        if size_bytes != expected.size_bytes {
             return Err(StagingError::SizeMismatch);
         }
-        if checksum_sha256 != artifact.verification.checksum_sha256 {
+        if checksum_sha256 != expected.checksum_sha256 {
             return Err(StagingError::ChecksumMismatch);
         }
 
