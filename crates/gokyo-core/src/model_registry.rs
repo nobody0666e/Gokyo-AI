@@ -14,10 +14,7 @@ fn is_basic_https_uri(uri: &str) -> bool {
     }
 
     let remainder = &uri["https://".len()..];
-    let authority = remainder
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default();
+    let authority = remainder.split(['/', '?', '#']).next().unwrap_or_default();
 
     if authority.is_empty() || authority.contains('@') {
         return false;
