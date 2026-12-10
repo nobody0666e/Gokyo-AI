@@ -213,6 +213,36 @@ mod tests {
         fs::remove_dir_all(root).expect("remove test root");
     }
 
+    #[test]
+    fn detects_content_changed_after_initial_verification() {
+        let root = test_root();
+        let source = root.join("source.gguf");
+        let bytes = b"verified-model-fixture";
+        fs::write(&source, bytes).expect("write fixture");
+        let spec = ModelSpec {
+            id: "fixture".to_owned(),
+            display_name: "Fixture".to_owned(),
+            artifact_path: source.clone(),
+            format: ModelFormat::Gguf,
+            size_bytes: bytes.len() as u64,
+            context_window: 128,
+            license: "Apache-2.0".to_owned(),
+            checksum_sha256: Some(format!("{:x}", Sha256::digest(bytes))),
+        };
+        let artifact = open_verified_artifact(&spec).expect("initial verification");
+        fs::write(&source, b"xxxxxxxxxxxxxxxxxxxxxx").expect("mutate source");
+
+        assert_eq!(
+            StagedArtifact::from_verified(artifact, &root).err(),
+            Some(StagingError::ChecksumMismatch)
+        );
+        let entries = fs::read_dir(&root)
+            .expect("read staging root")
+            .count();
+        assert_eq!(entries, 1, "failed staging directory must be cleaned up");
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
     #[cfg(unix)]
     #[test]
     fn rejects_a_symlink_as_staging_root() {
