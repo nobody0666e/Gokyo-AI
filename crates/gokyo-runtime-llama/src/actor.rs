@@ -352,7 +352,6 @@ mod tests {
         assert!(!actor.capabilities().gpu_acceleration);
     }
 
-
     struct ConcurrencyProbeEngine {
         active: Arc<std::sync::atomic::AtomicUsize>,
         max_active: Arc<std::sync::atomic::AtomicUsize>,
