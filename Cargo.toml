@@ -4,6 +4,7 @@ members = [
     "crates/gokyo-core",
     "crates/gokyo-registry-store",
     "crates/gokyo-runtime-llama",
+    "crates/gokyo-registry-sqlite",
 ]
 
 [workspace.package]
