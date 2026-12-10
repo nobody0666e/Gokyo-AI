@@ -47,11 +47,7 @@ impl StagedArtifact {
 
         let expected = artifact.verification.clone();
         let mut source = artifact.into_file();
-        let mut destination = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| StagingError::Io(error.to_string()))?;
+        let mut destination = create_private_file(&path)?;
 
         let mut hasher = Sha256::new();
         let mut size_bytes = 0_u64;
@@ -124,6 +120,19 @@ impl Drop for DirectoryCleanup {
             let _ = fs::remove_dir_all(directory);
         }
     }
+}
+
+fn create_private_file(path: &Path) -> Result<fs::File, StagingError> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(path)
+        .map_err(|error| StagingError::Io(error.to_string()))
 }
 
 fn create_private_child(root: &Path) -> Result<(PathBuf, PathBuf), StagingError> {
@@ -332,6 +341,25 @@ mod tests {
             & 0o777;
 
         assert_eq!(mode, 0o700);
+        drop(staged);
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creates_staged_files_with_owner_only_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = test_root();
+        let artifact = verified_fixture(&root);
+        let staged = StagedArtifact::from_verified(artifact, &root).expect("stage artifact");
+        let mode = fs::metadata(staged.path())
+            .expect("read staged file metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+
+        assert_eq!(mode, 0o600);
         drop(staged);
         fs::remove_dir_all(root).expect("remove test root");
     }
