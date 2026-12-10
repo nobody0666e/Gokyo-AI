@@ -64,6 +64,8 @@ impl RuntimeEngine for NativeLlamaEngine {
         {
             return Err(RuntimeError::InvalidLoadOptions);
         }
+        // This is only a hard lower-bound check: tensor mappings, context KV
+        // cache, and runtime overhead can exceed the artifact file size.
         if spec.size_bytes > options.memory_budget_bytes {
             return Err(RuntimeError::ResourceLimitExceeded);
         }
@@ -83,7 +85,10 @@ impl RuntimeEngine for NativeLlamaEngine {
         }
 
         let backend = self.backend.as_ref().expect("backend initialized above");
-        let model = LlamaModel::load_from_file(backend, staged.path(), &LlamaModelParams::default())
+        // Force CPU-only loading for this first native slice. GPU selection
+        // requires separately validated device discovery and memory budgeting.
+        let model_params = LlamaModelParams::default().with_n_gpu_layers(0);
+        let model = LlamaModel::load_from_file(backend, staged.path(), &model_params)
             .map_err(|error| RuntimeError::LoadFailed(format!("GGUF model load failed: {error:?}")))?;
 
         self.loaded = Some((
