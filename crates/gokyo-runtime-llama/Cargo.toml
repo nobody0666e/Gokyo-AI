@@ -8,6 +8,7 @@ description = "Isolated experimental llama.cpp runtime boundary for Gokyo AI"
 
 [dependencies]
 gokyo-core = { path = "../gokyo-core" }
+sha2 = "0.10.9"
 llama-cpp-2 = { version = "=0.1.161", default-features = false, optional = true }
 
 [features]
