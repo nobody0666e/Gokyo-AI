@@ -171,10 +171,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
             .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "gokyo-staging-test-{}-{nonce}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("gokyo-staging-test-{}-{nonce}", std::process::id()));
         fs::create_dir(&root).expect("create test root");
         root
     }
