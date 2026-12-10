@@ -3,6 +3,7 @@
 //! This crate intentionally contains no model runtime or network access yet.
 
 pub mod conversation;
+pub mod task;
 pub mod model;
 
 /// Stable identifier for a single Core request.
