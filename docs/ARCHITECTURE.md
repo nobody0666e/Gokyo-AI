@@ -88,11 +88,11 @@ This verifies file integrity against the supplied checksum, not the authenticity
 
 ## Proposed next steps
 
-1. Complete the isolated `gokyo-runtime-llama` prototype using the candidate and acceptance gates in [ADR-0001](adr/0001-local-inference-backend.md); keep native dependencies out of `gokyo-core`. The workspace crate currently exists as a feature-gated scaffold only.
-2. Add trusted model provenance and license verification; file hashes alone do not authenticate publishers or licenses.
-3. Enforce resource-aware loading/unloading and memory budgets in the concrete backend.
-4. Add persistent conversation and model-catalog storage with migration tests.
-5. Connect the Flutter shell to the Core through a narrow platform bridge and add end-to-end tests using a redistributable test model where licensing permits.
+1. Pass a real-model prompt/response smoke test and load/generate/unload/reload lifecycle suite for the experimental CPU llama.cpp adapter; keep native dependencies out of `gokyo-core`.
+2. Extend the in-memory model registry into durable storage with schema migrations, review audit history, and transactional state changes.
+3. Implement a user-authorized model import workflow with independently reviewed provenance, license policy, byte-size and checksum verification, and safe cleanup.
+4. Enforce realistic resource accounting for model weights, context/KV cache, and runtime overhead; the current artifact-size check is only a lower-bound guard.
+5. Connect the Flutter shell to Core through a narrow platform bridge and add end-to-end tests using a legally redistributable model fixture.
 
 
 ## Local inference runtime contract
@@ -118,7 +118,7 @@ integration remain open acceptance work. This staging path is used by the experi
 
 ## Model registry
 
-The proposed trust, provenance, license, acquisition, and per-device lifecycle contract is documented in [docs/model-registry.md](model-registry.md). This is a specification only; registry APIs, persistent catalog storage, download management, and user-facing model management are not yet implemented.
+The trust, provenance, license, acquisition, and per-device lifecycle contract is documented in [docs/model-registry.md](model-registry.md). Core now has an in-memory registry foundation; persistent catalog storage, audit history, network APIs, download management, and user-facing model management are not yet implemented.
 
 
 ## Model Registry implementation status
