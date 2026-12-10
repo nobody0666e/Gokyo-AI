@@ -437,11 +437,7 @@ mod tests {
             )
             .expect("begin review");
         assert_eq!(
-            registry.set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved
-            ),
+            registry.set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved),
             Err(RegistryError::InsufficientApprovalEvidence)
         );
     }
@@ -464,9 +460,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(ids, ["publisher-tiny-model", "publisher-zeta-model"]);
         assert_eq!(
-            registry
-                .iter_by_state(ModelReviewState::Discovered)
-                .count(),
+            registry.iter_by_state(ModelReviewState::Discovered).count(),
             2
         );
     }
