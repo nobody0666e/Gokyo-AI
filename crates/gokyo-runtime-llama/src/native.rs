@@ -1,9 +1,14 @@
-//! First native llama.cpp integration slice: verified GGUF staging and model loading.
+//! CPU-first native llama.cpp adapter with bounded raw-text generation.
 //!
-//! Generation remains intentionally unavailable until tokenization, context,
-//! batching, sampler, and cancellation behavior have dedicated tests.
+//! This initial path deliberately does not apply model chat templates or expose
+//! configurable sampling parameters. Those require a richer request contract.
 
+use std::num::NonZeroU32;
 use std::path::PathBuf;
+
+use llama_cpp_2::context::params::LlamaContextParams;
+use llama_cpp_2::llama_batch::LlamaBatch;
+use llama_cpp_2::sampling::LlamaSampler;
 
 use gokyo_core::model::{CancellationToken, ModelEvent};
 use gokyo_core::model_manager::{ModelFormat, ModelSpec, VerifiedArtifact};
@@ -18,8 +23,34 @@ use crate::staging::StagedArtifact;
 
 struct LoadedModel {
     // Field order is deliberate: the model must be dropped before its staged file.
-    _model: LlamaModel,
+    model: LlamaModel,
     _staged: StagedArtifact,
+    context_window: u32,
+}
+
+const MAX_GENERATION_TOKENS: u32 = 256;
+const MAX_BATCH_TOKENS: u32 = 512;
+
+fn append_utf8_piece(pending: &mut Vec<u8>, piece: &[u8]) -> Result<String, String> {
+    pending.extend_from_slice(piece);
+    match std::str::from_utf8(pending) {
+        Ok(text) => {
+            let decoded = text.to_owned();
+            pending.clear();
+            Ok(decoded)
+        }
+        Err(error) => {
+            let valid_up_to = error.valid_up_to();
+            if error.error_len().is_some() {
+                return Err("model emitted invalid UTF-8".to_owned());
+            }
+            let decoded = std::str::from_utf8(&pending[..valid_up_to])
+                .map_err(|_| "model emitted invalid UTF-8".to_owned())?
+                .to_owned();
+            pending.drain(..valid_up_to);
+            Ok(decoded)
+        }
+    }
 }
 
 /// Concrete CPU-first llama.cpp engine.
@@ -101,8 +132,9 @@ impl RuntimeEngine for NativeLlamaEngine {
         self.loaded = Some((
             spec.id,
             LoadedModel {
-                _model: model,
+                model,
                 _staged: staged,
+                context_window: options.context_window,
             },
         ));
         Ok(())
@@ -127,22 +159,136 @@ impl RuntimeEngine for NativeLlamaEngine {
     fn generate_stream(
         &mut self,
         model_id: &str,
-        _request: &CoreRequest,
-        _cancellation: &CancellationToken,
-        _emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
+        request: &CoreRequest,
+        cancellation: &CancellationToken,
+        emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
     ) -> Result<(), RuntimeError> {
-        match self.loaded.as_ref() {
-            Some((loaded_id, _)) if loaded_id == model_id => Err(RuntimeError::InferenceFailed(
-                "native model loading is implemented; token generation is not enabled yet"
-                    .to_owned(),
-            )),
-            Some((loaded_id, _)) => Err(RuntimeError::InferenceFailed(format!(
+        let (loaded_id, loaded) = self.loaded.as_mut().ok_or_else(|| {
+            RuntimeError::InferenceFailed("no model is currently loaded".to_owned())
+        })?;
+        if loaded_id != model_id {
+            return Err(RuntimeError::InferenceFailed(format!(
                 "requested model {model_id:?}, but {loaded_id:?} is loaded"
-            ))),
-            None => Err(RuntimeError::InferenceFailed(
-                "no model is currently loaded".to_owned(),
-            )),
+            )));
         }
+        if request.input.trim().is_empty() {
+            return Err(RuntimeError::InferenceFailed(
+                "prompt must not be empty".to_owned(),
+            ));
+        }
+        if cancellation.is_cancelled() {
+            return Err(RuntimeError::Cancelled);
+        }
+
+        let backend = self.backend.as_ref().ok_or_else(|| {
+            RuntimeError::BackendUnavailable("native backend is not initialized".to_owned())
+        })?;
+        let vocab = loaded.model.vocab();
+        // Treat user text literally. Special/control token spellings in input
+        // are not parsed as control tokens in this raw-text adapter.
+        let prompt_tokens = vocab.tokenize(request.input.as_bytes(), true, false);
+        if prompt_tokens.is_empty() {
+            return Err(RuntimeError::InferenceFailed(
+                "prompt tokenization produced no tokens".to_owned(),
+            ));
+        }
+        if prompt_tokens.len() >= loaded.context_window as usize {
+            return Err(RuntimeError::ResourceLimitExceeded);
+        }
+
+        let batch_capacity = loaded.context_window.min(MAX_BATCH_TOKENS).max(1);
+        let context_params = LlamaContextParams::default()
+            .with_n_ctx(NonZeroU32::new(loaded.context_window))
+            .with_n_batch(batch_capacity);
+        let mut context = loaded
+            .model
+            .new_context(backend, context_params)
+            .map_err(|error| {
+                RuntimeError::InferenceFailed(format!("context creation failed: {error:?}"))
+            })?;
+
+        // Feed the prompt in bounded batches while preserving absolute positions.
+        let mut batch = LlamaBatch::new(batch_capacity as usize, 1);
+        for (position, token) in prompt_tokens.iter().enumerate() {
+            if cancellation.is_cancelled() {
+                return Err(RuntimeError::Cancelled);
+            }
+            batch
+                .add(*token, position as i32, &[0], position + 1 == prompt_tokens.len())
+                .map_err(|error| {
+                    RuntimeError::InferenceFailed(format!("prompt batch rejected: {error:?}"))
+                })?;
+            if batch.n_tokens() as u32 == batch_capacity
+                || position + 1 == prompt_tokens.len()
+            {
+                context.decode(&mut batch).map_err(|error| {
+                    RuntimeError::InferenceFailed(format!("prompt decode failed: {error:?}"))
+                })?;
+                batch.clear();
+            }
+        }
+
+        let mut sampler = LlamaSampler::chain_simple([LlamaSampler::dist(42)]);
+        let max_new_tokens = MAX_GENERATION_TOKENS.min(
+            loaded.context_window.saturating_sub(prompt_tokens.len() as u32),
+        );
+        let mut pending_utf8 = Vec::new();
+
+        for generated in 0..max_new_tokens {
+            if cancellation.is_cancelled() {
+                return Err(RuntimeError::Cancelled);
+            }
+
+            let token = sampler.sample(&context, -1);
+            if vocab.is_eog(token) {
+                break;
+            }
+
+            let piece = vocab.token_to_piece(token, false, None);
+            let decoded = append_utf8_piece(&mut pending_utf8, &piece).map_err(|error| {
+                RuntimeError::InferenceFailed(format!("token decoding failed: {error}"))
+            })?;
+            if !decoded.is_empty() {
+                emit(ModelEvent::TextDelta {
+                    request_id: request.id.clone(),
+                    text: decoded,
+                })
+                .map_err(|error| {
+                    RuntimeError::InferenceFailed(format!("stream consumer failed: {error:?}"))
+                })?;
+            }
+
+            // The sampled token must be decoded before the next token can be sampled.
+            if generated + 1 < max_new_tokens {
+                let position = prompt_tokens.len() as u32 + generated;
+                batch.clear();
+                batch
+                    .add(token, position as i32, &[0], true)
+                    .map_err(|error| {
+                        RuntimeError::InferenceFailed(format!("generation batch rejected: {error:?}"))
+                    })?;
+                context.decode(&mut batch).map_err(|error| {
+                    RuntimeError::InferenceFailed(format!("generation decode failed: {error:?}"))
+                })?;
+            }
+        }
+
+        if !pending_utf8.is_empty() {
+            return Err(RuntimeError::InferenceFailed(
+                "generation ended with an incomplete UTF-8 sequence".to_owned(),
+            ));
+        }
+        if cancellation.is_cancelled() {
+            return Err(RuntimeError::Cancelled);
+        }
+
+        emit(ModelEvent::Completed {
+            request_id: request.id.clone(),
+        })
+        .map_err(|error| {
+            RuntimeError::InferenceFailed(format!("completion event rejected: {error:?}"))
+        })?;
+        Ok(())
     }
 }
 
@@ -195,6 +341,27 @@ mod tests {
             memory_budget_bytes: 1024 * 1024,
             allow_gpu: false,
         }
+    }
+
+    #[test]
+    fn utf8_decoder_retains_incomplete_multibyte_sequences() {
+        let mut pending = Vec::new();
+        assert_eq!(append_utf8_piece(&mut pending, &[0xD8, 0xA7]).unwrap(), "ا");
+        assert!(pending.is_empty());
+
+        assert_eq!(append_utf8_piece(&mut pending, &[0xF0, 0x9F]).unwrap(), "");
+        assert_eq!(pending, [0xF0, 0x9F]);
+        assert_eq!(
+            append_utf8_piece(&mut pending, &[0x8C, 0x8D]).unwrap(),
+            "🌍"
+        );
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn utf8_decoder_rejects_invalid_sequences() {
+        let mut pending = Vec::new();
+        assert!(append_utf8_piece(&mut pending, &[0xFF]).is_err());
     }
 
     #[test]
