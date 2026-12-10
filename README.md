@@ -4,7 +4,7 @@ Gokyo AI is a unified, hybrid local/cloud AI platform. This repository begins wi
 
 ## Project status
 
-**Early implementation / experimental Core Alpha.** The Rust Core foundation, Flutter shell, feature-gated llama.cpp CPU adapter, verified artifact staging, and bounded raw-text generation path are present. Real-model inference acceptance, persistent model registry, full platform builds, and production security review remain outstanding. Features are not considered complete until code, tests, and platform builds demonstrate them.
+**Early implementation / experimental Core Alpha.** The Rust Core foundation, Flutter shell, feature-gated llama.cpp CPU adapter, verified artifact staging, and bounded raw-text generation path are present. Real-model inference acceptance, full platform builds, authenticated review workflows, and production security review remain outstanding. Features are not considered complete until code, tests, and platform builds demonstrate them.
 
 ## Initial architecture
 
