@@ -49,30 +49,35 @@ Initial engineering baseline for Core Alpha. This document is not a claim that t
 
 The following items are present in the repository:
 
-- Request identifiers with basic shape validation.
-- Request validation that rejects blank input.
+- Request identifiers with basic shape validation and request validation that rejects blank input.
 - A synchronous `ModelAdapter` contract for future local and cloud backends.
-- A `ConversationEngine` that validates input, delegates to an adapter, and rejects mismatched response identifiers or blank model output.
-- Unit tests for the request validation and conversation orchestration contracts.
+- A `ConversationEngine` that validates input, delegates generation, and verifies response identifiers and output.
+- A callback-based streaming contract with text deltas, explicit completion, and cooperative cancellation.
+- A thread-based `ConversationTask` that reports streaming updates through a channel and can be cancelled and joined.
+- Unit tests for request validation, conversation orchestration, streaming lifecycle, and background task delivery.
 
-These are foundational contracts, not a connected AI runtime. No production model backend, streaming, cancellation, or persistent conversation storage is implemented yet.
-
+These are execution and integration foundations, not a connected AI runtime. No production model backend or persistent conversation storage is implemented yet.
 
 ## Streaming and cancellation contract
 
-The Core now defines a backward-compatible model streaming interface:
-
-- `ModelEvent::TextDelta` carries a validated request identifier and a text fragment.
+- `ModelEvent::TextDelta` carries a request identifier and a text fragment.
 - `ModelEvent::Completed` explicitly closes a response stream.
 - `CancellationToken` provides a clonable cancellation signal for adapters.
 - `ConversationEngine::process_stream` validates event identifiers, rejects duplicate completion or incomplete streams, assembles the final response, and forwards validated text fragments to a callback.
+- The default adapter implementation wraps a complete response as one text fragment. A production adapter must override streaming to emit incremental fragments and check cancellation between generation steps.
 
-The current interface is synchronous and callback-driven; it does not yet provide an async runtime, task scheduling, or guaranteed interruption of a blocking model call. The default adapter implementation wraps a complete response as one text fragment. A production local/cloud adapter must override streaming to emit incremental fragments and check cancellation between generation steps.
+The streaming interface is synchronous and callback-driven. `ConversationTask` supplies a standard-library worker-thread boundary and channel-based updates; it is not an async runtime. Cooperative cancellation cannot interrupt a model adapter while it is blocked unless that adapter checks the cancellation token.
+
+## Background conversation tasks
+
+The Core now provides `ConversationTask`, which runs a conversation on a standard-library worker thread and delivers `Delta` and `Finished` updates through a channel. Callers can receive updates in blocking or non-blocking mode, request cooperative cancellation, and join the worker to detect a panic.
+
+This is a thread-based execution boundary, not Tokio or an async runtime. Cancellation is cooperative: a model adapter must check the shared token during generation. A blocking adapter that never checks cancellation cannot be forcibly interrupted safely.
 
 ## Proposed next steps
 
-1. Implement and test a production model adapter with true incremental generation and cooperative cancellation.
-2. Define an asynchronous model execution boundary with cancellation and streaming semantics.
-3. Add a real local model adapter behind the existing contract.
-4. Add conversation persistence and migration tests.
-5. Connect the Flutter shell to the Core through a narrow platform bridge.
+1. Select and integrate a production local inference runtime with verified platform support and model licensing.
+2. Add model discovery, metadata validation, and resource-aware loading/unloading.
+3. Add persistent conversation storage and migration tests.
+4. Connect the Flutter shell to the Core through a narrow platform bridge.
+5. Add end-to-end tests using a small, redistributable test model where licensing permits.
