@@ -319,7 +319,9 @@ mod tests {
     #[test]
     fn approves_only_after_review_with_required_evidence() {
         let mut registry = ModelRegistry::new();
-        registry.register_discovered(record()).expect("valid record");
+        registry
+            .register_discovered(record())
+            .expect("valid record");
         registry
             .set_review_state(
                 "publisher-tiny-model",
@@ -328,14 +330,13 @@ mod tests {
             )
             .expect("begin review");
         registry
-            .set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved,
-            )
+            .set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved)
             .expect("evidence-backed approval");
         assert_eq!(
-            registry.get("publisher-tiny-model", "1.0.0").unwrap().review_state,
+            registry
+                .get("publisher-tiny-model", "1.0.0")
+                .unwrap()
+                .review_state,
             ModelReviewState::Approved
         );
     }
@@ -354,11 +355,7 @@ mod tests {
             )
             .expect("begin review");
         assert_eq!(
-            registry.set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved
-            ),
+            registry.set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved),
             Err(RegistryError::InsufficientApprovalEvidence)
         );
     }
@@ -366,13 +363,11 @@ mod tests {
     #[test]
     fn rejects_invalid_review_transition() {
         let mut registry = ModelRegistry::new();
-        registry.register_discovered(record()).expect("valid record");
+        registry
+            .register_discovered(record())
+            .expect("valid record");
         assert_eq!(
-            registry.set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved
-            ),
+            registry.set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved),
             Err(RegistryError::InvalidReviewTransition)
         );
     }
