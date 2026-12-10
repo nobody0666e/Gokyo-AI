@@ -1,0 +1,18 @@
+[package]
+name = "gokyo-runtime-llama"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Isolated experimental llama.cpp runtime boundary for Gokyo AI"
+
+[dependencies]
+gokyo-core = { path = "../gokyo-core" }
+llama-cpp-2 = { version = "=0.1.161", default-features = false, optional = true }
+
+[features]
+default = []
+llama-cpp = ["dep:llama-cpp-2"]
+
+[lints]
+workspace = true
