@@ -123,4 +123,4 @@ The trust, provenance, license, acquisition, and per-device lifecycle contract i
 
 ## Model Registry implementation status
 
-The Core now exposes an in-memory model release registry with basic metadata validation, immutable `(model_id, release_version)` keys, explicit review states, and evidence gates before approval. It does not persist records, authenticate publisher signatures, acquire artifacts, or provide a network API. See [docs/model-registry.md](model-registry.md) for the policy and remaining acceptance work.
+The Core exposes an in-memory model release registry with basic metadata validation, immutable `(model_id, release_version)` keys, explicit review states, and evidence gates before approval. ADR 0004 selects SQLite for local persistence, and the first SQL schema migration is committed; the Rust persistence adapter and migration runner are not implemented yet. Publisher-signature authentication, artifact acquisition, and a network API also remain unimplemented. See [docs/model-registry.md](model-registry.md) for the policy and remaining acceptance work.
