@@ -246,7 +246,6 @@ mod tests {
         fs::remove_dir_all(root).expect("remove test root");
     }
 
-
     #[test]
     fn rejects_non_directory_staging_root() {
         let root = test_root();
@@ -294,10 +293,16 @@ mod tests {
             .into_iter()
             .map(|worker| worker.join().expect("staging worker"))
             .collect();
-        let paths: std::collections::BTreeSet<_> =
-            staged.iter().map(|item| item.path().to_path_buf()).collect();
+        let paths: std::collections::BTreeSet<_> = staged
+            .iter()
+            .map(|item| item.path().to_path_buf())
+            .collect();
 
-        assert_eq!(paths.len(), 8, "every staged artifact must have a unique path");
+        assert_eq!(
+            paths.len(),
+            8,
+            "every staged artifact must have a unique path"
+        );
         for item in &staged {
             assert!(item.path().is_file());
             assert_eq!(item.size_bytes(), 22);
@@ -305,7 +310,10 @@ mod tests {
         assert_eq!(fs::read_dir(&root).expect("read root").count(), 16);
 
         drop(staged);
-        assert_eq!(fs::read_dir(&root).expect("read root after drop").count(), 8);
+        assert_eq!(
+            fs::read_dir(&root).expect("read root after drop").count(),
+            8
+        );
         fs::remove_dir_all(root).expect("remove test root");
     }
 
