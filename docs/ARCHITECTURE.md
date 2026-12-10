@@ -119,3 +119,8 @@ integration remain open acceptance work. This staging path is used by the experi
 ## Model registry
 
 The proposed trust, provenance, license, acquisition, and per-device lifecycle contract is documented in [docs/model-registry.md](model-registry.md). This is a specification only; registry APIs, persistent catalog storage, download management, and user-facing model management are not yet implemented.
+
+
+## Model Registry implementation status
+
+The Core now exposes an in-memory model release registry with basic metadata validation, immutable `(model_id, release_version)` keys, explicit review states, and evidence gates before approval. It does not persist records, authenticate publisher signatures, acquire artifacts, or provide a network API. See [docs/model-registry.md](model-registry.md) for the policy and remaining acceptance work.
