@@ -69,17 +69,22 @@ impl RuntimeEngine for NativeLlamaEngine {
         if spec.size_bytes > options.memory_budget_bytes {
             return Err(RuntimeError::ResourceLimitExceeded);
         }
-        spec.validate()
-            .map_err(|error| RuntimeError::LoadFailed(format!("invalid model metadata: {error:?}")))?;
+        spec.validate().map_err(|error| {
+            RuntimeError::LoadFailed(format!("invalid model metadata: {error:?}"))
+        })?;
 
         // llama-cpp-2 accepts a path, so stage from the exact verified handle.
         // The staged file remains owned until after the native model is dropped.
-        let staged = StagedArtifact::from_verified(artifact, &self.staging_root)
-            .map_err(|error| RuntimeError::LoadFailed(format!("secure staging failed: {error:?}")))?;
+        let staged =
+            StagedArtifact::from_verified(artifact, &self.staging_root).map_err(|error| {
+                RuntimeError::LoadFailed(format!("secure staging failed: {error:?}"))
+            })?;
 
         if self.backend.is_none() {
             let backend = LlamaBackend::init().map_err(|error| {
-                RuntimeError::BackendUnavailable(format!("llama backend initialization failed: {error:?}"))
+                RuntimeError::BackendUnavailable(format!(
+                    "llama backend initialization failed: {error:?}"
+                ))
             })?;
             self.backend = Some(backend);
         }
@@ -88,8 +93,10 @@ impl RuntimeEngine for NativeLlamaEngine {
         // Force CPU-only loading for this first native slice. GPU selection
         // requires separately validated device discovery and memory budgeting.
         let model_params = LlamaModelParams::default().with_n_gpu_layers(0);
-        let model = LlamaModel::load_from_file(backend, staged.path(), &model_params)
-            .map_err(|error| RuntimeError::LoadFailed(format!("GGUF model load failed: {error:?}")))?;
+        let model =
+            LlamaModel::load_from_file(backend, staged.path(), &model_params).map_err(|error| {
+                RuntimeError::LoadFailed(format!("GGUF model load failed: {error:?}"))
+            })?;
 
         self.loaded = Some((
             spec.id,
@@ -126,7 +133,8 @@ impl RuntimeEngine for NativeLlamaEngine {
     ) -> Result<(), RuntimeError> {
         match self.loaded.as_ref() {
             Some((loaded_id, _)) if loaded_id == model_id => Err(RuntimeError::InferenceFailed(
-                "native model loading is implemented; token generation is not enabled yet".to_owned(),
+                "native model loading is implemented; token generation is not enabled yet"
+                    .to_owned(),
             )),
             Some((loaded_id, _)) => Err(RuntimeError::InferenceFailed(format!(
                 "requested model {model_id:?}, but {loaded_id:?} is loaded"
