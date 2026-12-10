@@ -404,7 +404,9 @@ fn transition_allowed(previous: ModelReviewState, next: ModelReviewState) -> boo
         ),
         ModelReviewState::Approved | ModelReviewState::Restricted => matches!(
             next,
-            ModelReviewState::UnderReview | ModelReviewState::Rejected | ModelReviewState::Withdrawn
+            ModelReviewState::UnderReview
+                | ModelReviewState::Rejected
+                | ModelReviewState::Withdrawn
         ),
         ModelReviewState::Rejected | ModelReviewState::Withdrawn => {
             next == ModelReviewState::UnderReview
