@@ -4,7 +4,10 @@
 //! state. It does not inspect model files, allocate memory, or load inference
 //! backends; those responsibilities belong to a concrete runtime.
 
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read;
 use std::path::PathBuf;
 
 /// Supported local model artifact formats.
@@ -88,6 +91,70 @@ impl ModelSpec {
     }
 }
 
+/// Result of verifying a model artifact against its registered metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactVerification {
+    /// Actual size read from the opened file.
+    pub size_bytes: u64,
+    /// Lowercase SHA-256 digest of the file contents.
+    pub checksum_sha256: String,
+}
+
+/// Verifies that an artifact exists and matches its declared size and SHA-256.
+pub fn verify_artifact(spec: &ModelSpec) -> Result<ArtifactVerification, ModelManagerError> {
+    spec.validate()?;
+
+    let expected_checksum = spec
+        .checksum_sha256
+        .as_deref()
+        .ok_or(ModelManagerError::MissingChecksum)?;
+
+    let mut file = File::open(&spec.artifact_path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            ModelManagerError::ArtifactNotFound
+        } else {
+            ModelManagerError::ArtifactIo(error.to_string())
+        }
+    })?;
+
+    let metadata = file
+        .metadata()
+        .map_err(|error| ModelManagerError::ArtifactIo(error.to_string()))?;
+    if !metadata.is_file() {
+        return Err(ModelManagerError::ArtifactNotRegularFile);
+    }
+
+    let actual_size = metadata.len();
+    if actual_size != spec.size_bytes {
+        return Err(ModelManagerError::ArtifactSizeMismatch {
+            expected: spec.size_bytes,
+            actual: actual_size,
+        });
+    }
+
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let bytes_read = file
+            .read(&mut buffer)
+            .map_err(|error| ModelManagerError::ArtifactIo(error.to_string()))?;
+        if bytes_read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..bytes_read]);
+    }
+
+    let actual_checksum = format!("{:x}", hasher.finalize());
+    if !actual_checksum.eq_ignore_ascii_case(expected_checksum) {
+        return Err(ModelManagerError::ChecksumMismatch);
+    }
+
+    Ok(ArtifactVerification {
+        size_bytes: actual_size,
+        checksum_sha256: actual_checksum,
+    })
+}
+
 /// Tracked lifecycle state for a catalog entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelStatus {
@@ -110,6 +177,12 @@ pub enum ModelManagerError {
     InvalidContextWindow,
     MissingLicense,
     InvalidChecksum,
+    MissingChecksum,
+    ArtifactNotFound,
+    ArtifactNotRegularFile,
+    ArtifactIo(String),
+    ArtifactSizeMismatch { expected: u64, actual: u64 },
+    ChecksumMismatch,
     DuplicateModel,
     UnknownModel,
     InvalidStateTransition,
@@ -219,6 +292,98 @@ mod tests {
             license: "Apache-2.0".to_owned(),
             checksum_sha256: Some("a".repeat(64)),
         }
+    }
+
+    fn write_test_artifact(contents: &[u8]) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "gokyo-model-verifier-{}-{id}.gguf",
+            std::process::id()
+        ));
+        std::fs::write(&path, contents).expect("write temporary model artifact");
+        path
+    }
+
+    #[test]
+    fn verifies_artifact_size_and_sha256() {
+        let path = write_test_artifact(b"abc");
+        let mut model = spec();
+        model.artifact_path = path.clone();
+        model.size_bytes = 3;
+        model.checksum_sha256 =
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_owned());
+
+        let result = verify_artifact(&model).expect("artifact must verify");
+        assert_eq!(result.size_bytes, 3);
+        assert_eq!(
+            result.checksum_sha256,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        std::fs::remove_file(path).expect("remove temporary artifact");
+    }
+
+    #[test]
+    fn rejects_artifact_with_wrong_checksum() {
+        let path = write_test_artifact(b"abc");
+        let mut model = spec();
+        model.artifact_path = path.clone();
+        model.size_bytes = 3;
+        model.checksum_sha256 = Some("0".repeat(64));
+
+        assert_eq!(
+            verify_artifact(&model),
+            Err(ModelManagerError::ChecksumMismatch)
+        );
+        std::fs::remove_file(path).expect("remove temporary artifact");
+    }
+
+    #[test]
+    fn rejects_artifact_with_wrong_size() {
+        let path = write_test_artifact(b"abc");
+        let mut model = spec();
+        model.artifact_path = path.clone();
+        model.size_bytes = 4;
+        model.checksum_sha256 =
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_owned());
+
+        assert_eq!(
+            verify_artifact(&model),
+            Err(ModelManagerError::ArtifactSizeMismatch {
+                expected: 4,
+                actual: 3
+            })
+        );
+        std::fs::remove_file(path).expect("remove temporary artifact");
+    }
+
+    #[test]
+    fn requires_checksum_for_artifact_verification() {
+        let path = write_test_artifact(b"abc");
+        let mut model = spec();
+        model.artifact_path = path.clone();
+        model.size_bytes = 3;
+        model.checksum_sha256 = None;
+
+        assert_eq!(
+            verify_artifact(&model),
+            Err(ModelManagerError::MissingChecksum)
+        );
+        std::fs::remove_file(path).expect("remove temporary artifact");
+    }
+
+    #[test]
+    fn reports_missing_artifact() {
+        let mut model = spec();
+        model.artifact_path = std::env::temp_dir()
+            .join(format!("gokyo-missing-{}.gguf", std::process::id()));
+
+        assert_eq!(
+            verify_artifact(&model),
+            Err(ModelManagerError::ArtifactNotFound)
+        );
     }
 
     #[test]
