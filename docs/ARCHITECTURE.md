@@ -44,6 +44,19 @@ Initial engineering baseline for Core Alpha. This document is not a claim that t
 - Pin dependencies and review licenses before adoption.
 - A feature is complete only after implementation, tests, and documented verification.
 
+
+## Implemented Core foundation
+
+The following items are present in the repository:
+
+- Request identifiers with basic shape validation.
+- Request validation that rejects blank input.
+- A synchronous `ModelAdapter` contract for future local and cloud backends.
+- A `ConversationEngine` that validates input, delegates to an adapter, and rejects mismatched response identifiers or blank model output.
+- Unit tests for the request validation and conversation orchestration contracts.
+
+These are foundational contracts, not a connected AI runtime. No production model backend, streaming, cancellation, or persistent conversation storage is implemented yet.
+
 ## Proposed next steps
 
 1. Establish CI for formatting, linting, and tests.
