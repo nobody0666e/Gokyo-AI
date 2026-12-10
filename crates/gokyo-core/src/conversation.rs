@@ -116,9 +116,6 @@ mod tests {
             output: "  \n ",
         });
 
-        assert_eq!(
-            engine.process(&request()),
-            Err(CoreError::EmptyModelOutput)
-        );
+        assert_eq!(engine.process(&request()), Err(CoreError::EmptyModelOutput));
     }
 }
