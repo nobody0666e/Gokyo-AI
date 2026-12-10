@@ -153,3 +153,96 @@ impl Drop for NativeLlamaEngine {
         drop(self.backend.take());
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gokyo_core::model_manager::open_verified_artifact;
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn fixture() -> (PathBuf, PathBuf, ModelSpec, VerifiedArtifact) {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "gokyo-native-loader-test-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir(&root).expect("create test root");
+        let source = root.join("fixture.gguf");
+        let bytes = b"not-a-real-model-file";
+        fs::write(&source, bytes).expect("write test artifact");
+        let spec = ModelSpec {
+            id: "native-fixture".to_owned(),
+            display_name: "Native fixture".to_owned(),
+            artifact_path: source,
+            format: ModelFormat::Gguf,
+            size_bytes: bytes.len() as u64,
+            context_window: 128,
+            license: "test-only".to_owned(),
+            checksum_sha256: Some(format!("{:x}", Sha256::digest(bytes))),
+        };
+        let artifact = open_verified_artifact(&spec).expect("verify test artifact");
+        (root.clone(), root, spec, artifact)
+    }
+
+    fn options() -> RuntimeLoadOptions {
+        RuntimeLoadOptions {
+            context_window: 128,
+            memory_budget_bytes: 1024 * 1024,
+            allow_gpu: false,
+        }
+    }
+
+    #[test]
+    fn rejects_gpu_request_before_native_backend_initialization() {
+        let (root, staging_root, spec, artifact) = fixture();
+        let mut engine = NativeLlamaEngine::new(staging_root);
+        let mut load_options = options();
+        load_options.allow_gpu = true;
+
+        let result = engine.load(spec, artifact, load_options);
+
+        assert_eq!(result, Err(RuntimeError::InvalidLoadOptions));
+        assert!(engine.backend.is_none());
+        assert!(engine.loaded.is_none());
+        assert_eq!(fs::read_dir(&root).expect("read test root").count(), 1);
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
+    #[test]
+    fn rejects_context_window_above_model_metadata_before_staging() {
+        let (root, staging_root, spec, artifact) = fixture();
+        let mut engine = NativeLlamaEngine::new(staging_root);
+        let mut load_options = options();
+        load_options.context_window = 129;
+
+        let result = engine.load(spec, artifact, load_options);
+
+        assert_eq!(result, Err(RuntimeError::InvalidLoadOptions));
+        assert!(engine.backend.is_none());
+        assert!(engine.loaded.is_none());
+        assert_eq!(fs::read_dir(&root).expect("read test root").count(), 1);
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
+    #[test]
+    fn rejects_artifact_larger_than_declared_memory_budget() {
+        let (root, staging_root, spec, artifact) = fixture();
+        let mut engine = NativeLlamaEngine::new(staging_root);
+        let mut load_options = options();
+        load_options.memory_budget_bytes = 1;
+
+        let result = engine.load(spec, artifact, load_options);
+
+        assert_eq!(result, Err(RuntimeError::ResourceLimitExceeded));
+        assert!(engine.backend.is_none());
+        assert!(engine.loaded.is_none());
+        assert_eq!(fs::read_dir(&root).expect("read test root").count(), 1);
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+}
