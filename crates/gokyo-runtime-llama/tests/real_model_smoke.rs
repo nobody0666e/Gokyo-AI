@@ -1,3 +1,5 @@
+#![cfg(feature = "llama-cpp")]
+
 //! Opt-in acceptance test for a real, locally supplied GGUF artifact.
 //!
 //! Required environment:
@@ -101,18 +103,13 @@ fn real_model_load_generate_unload_and_reload() {
     let mut completed = false;
 
     runtime
-        .generate_stream(
-            &spec.id,
-            &request,
-            &cancellation,
-            &mut |event| {
-                match event {
-                    ModelEvent::TextDelta { text, .. } => output.push_str(&text),
-                    ModelEvent::Completed { .. } => completed = true,
-                }
-                Ok(())
-            },
-        )
+        .generate_stream(&spec.id, &request, &cancellation, &mut |event| {
+            match event {
+                ModelEvent::TextDelta { text, .. } => output.push_str(&text),
+                ModelEvent::Completed { .. } => completed = true,
+            }
+            Ok(())
+        })
         .expect("generate response from real model");
 
     assert!(completed, "runtime must emit a completion event");
@@ -137,7 +134,5 @@ fn real_model_load_generate_unload_and_reload() {
     runtime
         .load(&spec, reloaded_artifact, &options)
         .expect("reload real GGUF model");
-    runtime
-        .unload(&spec.id)
-        .expect("unload reloaded model");
+    runtime.unload(&spec.id).expect("unload reloaded model");
 }
