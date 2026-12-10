@@ -46,6 +46,10 @@ pub enum CoreError {
     EmptyInput,
     ModelResponseMismatch,
     EmptyModelOutput,
+    Cancelled,
+    StreamRequestMismatch,
+    StreamNotCompleted,
+    StreamAlreadyCompleted,
 }
 
 /// Validates a request without invoking a model.
