@@ -1,6 +1,6 @@
 # Gokyo Model Registry
 
-- Status: In-memory Core registry foundation is implemented (release metadata validation, immutable release keys, trust-state transitions, and approval evidence gates). Persistent storage, registry service/API, download/import workflow, publisher-signature verification, and user interface are not implemented.
+- Status: In-memory Core registry foundation is implemented. ADR 0004 and the first SQLite schema migration are committed, but the Rust persistence adapter and migration runner are not implemented. Registry service/API, download/import workflow, publisher-signature verification, and user interface are also not implemented.
 - Scope: Core Alpha local-model discovery, trust evaluation, and lifecycle metadata.
 - Initial artifact target: GGUF.
 - Security posture: fail closed for integrity failures; never treat a checksum as proof of publisher identity or license rights.
@@ -17,7 +17,7 @@ Successful review-state transitions now append an in-memory audit event containi
 
 The reviewer ID is caller-supplied metadata only. It is not authenticated by the Core library. Any network or UI service exposing reviewer-attributed transitions must authenticate and authorize the caller before passing the ID. Failed transitions and invalid reviewer IDs do not append audit events.
 
-The audit history is process-local and is lost when the process exits. Durable, tamper-evident audit storage and authenticated reviewer identities are not implemented yet.
+The current in-memory audit history is lost when the process exits. The initial SQLite schema now defines an append-only audit table with UPDATE/DELETE rejection triggers, but no persistence adapter writes to it yet. Authenticated reviewer identities are not implemented.
 
 ## Current Core implementation
 
@@ -157,3 +157,12 @@ These routes are proposed contracts, not implemented endpoints. Mutating operati
 - Claims that model-card metadata is independently verified merely because it is present.
 - GPU compatibility claims without target-device tests.
 - Silent telemetry or cloud synchronization of local model artifacts.
+
+
+## Durable storage decision
+
+ADR 0004 selects SQLite for the first local persistent registry, isolated behind a dedicated adapter crate so database dependencies do not enter `gokyo-core` or the inference runtime. The initial schema is committed at [`crates/gokyo-registry-sqlite/migrations/0001_initial.sql`](../crates/gokyo-registry-sqlite/migrations/0001_initial.sql).
+
+The migration defines immutable release keys, ordered provenance evidence, review-state values, and an append-only audit table with UPDATE/DELETE rejection triggers. It also records the schema version. The SQL migration was syntax-checked against SQLite, including a basic foreign-key and audit-trigger check.
+
+This is schema groundwork only. The migration runner, Rust adapter, transactional application methods, reopen/recovery tests, and platform-specific private database location are not implemented yet. The database audit table is append-only through its triggers, not cryptographically tamper-proof against an administrator who can replace the database file.
