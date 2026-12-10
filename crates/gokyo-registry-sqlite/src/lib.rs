@@ -26,7 +26,10 @@ impl fmt::Display for StoreError {
         match self {
             Self::Sqlite(error) => write!(formatter, "SQLite registry error: {error}"),
             Self::UnsupportedSchemaVersion(version) => {
-                write!(formatter, "unsupported model registry schema version: {version}")
+                write!(
+                    formatter,
+                    "unsupported model registry schema version: {version}"
+                )
             }
             Self::ForeignKeysUnavailable => {
                 formatter.write_str("SQLite foreign-key enforcement could not be enabled")
@@ -187,12 +190,11 @@ mod tests {
             )
             .expect("insert audit event");
 
-        assert!(connection.execute("DELETE FROM model_review_audit", []).is_err());
         assert!(connection
-            .execute(
-                "UPDATE model_review_audit SET next_state = 'approved'",
-                []
-            )
+            .execute("DELETE FROM model_review_audit", [])
+            .is_err());
+        assert!(connection
+            .execute("UPDATE model_review_audit SET next_state = 'approved'", [])
             .is_err());
     }
 
