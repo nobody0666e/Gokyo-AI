@@ -42,6 +42,8 @@ The first supported prototype target is CPU-only. GPU backends are separate buil
 - Cancellation must be checked at generation boundaries. If the binding cannot interrupt an in-flight decode safely, document cancellation as cooperative and do not promise immediate interruption.
 - Memory budgets and context limits must be enforced before allocation. A requested budget is not proof that the native backend obeyed it.
 - Model license metadata is not proof of permission to use or redistribute the model. Model provenance and license review remain separate gates.
+- The documented Rust wrapper model loader accepts a filesystem path, not Gokyo's verified open file handle. The adapter must stage from the verified handle into a private, exclusively-created artifact, re-check the staged bytes, protect the staging path for the model lifetime, and clean it up after unload. Reopening the original artifact path is not acceptable.
+- The workspace currently declares Rust 1.75. Feature-enabled compatibility with this candidate has not been demonstrated; the optional feature must remain disabled by default until MSRV and native target builds are verified.
 - Preserve upstream notices and review all bundled dependency licenses before shipping binaries.
 
 ## Acceptance gates
