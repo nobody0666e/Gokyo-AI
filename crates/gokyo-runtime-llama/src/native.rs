@@ -154,7 +154,6 @@ impl Drop for NativeLlamaEngine {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
