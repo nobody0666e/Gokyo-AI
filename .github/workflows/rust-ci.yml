@@ -33,3 +33,21 @@ jobs:
 
       - name: Run tests
         run: cargo test --workspace
+
+  llama-cpu-feature-check:
+    name: llama.cpp CPU feature build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes clang libclang-dev cmake build-essential
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check llama.cpp feature build
+        run: cargo check -p gokyo-runtime-llama --features llama-cpp
