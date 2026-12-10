@@ -181,12 +181,15 @@ impl SqliteModelRegistry {
              FROM model_releases ORDER BY model_id, release_version",
         )?;
         let keys = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         keys.into_iter()
             .map(|(model_id, version)| {
-                load_record(&self.connection, &model_id, &version)?
-                    .ok_or(StoreError::CorruptStoredValue("release disappeared during list"))
+                load_record(&self.connection, &model_id, &version)?.ok_or(
+                    StoreError::CorruptStoredValue("release disappeared during list"),
+                )
             })
             .collect()
     }
@@ -239,9 +242,7 @@ impl SqliteModelRegistry {
             .ok_or(StoreError::Registry(RegistryError::UnknownRelease))?;
         let previous = record.review_state;
         if !transition_allowed(previous, next) {
-            return Err(StoreError::Registry(
-                RegistryError::InvalidReviewTransition,
-            ));
+            return Err(StoreError::Registry(RegistryError::InvalidReviewTransition));
         }
         record.review_state = next;
         record.validate()?;
@@ -337,8 +338,20 @@ fn load_record(
             },
         )
         .optional()?;
-    let Some((display_name, publisher, source_uri, filename, size, sha, license_id,
-        license_uri, redistribution, intended_use, state)) = base else {
+    let Some((
+        display_name,
+        publisher,
+        source_uri,
+        filename,
+        size,
+        sha,
+        license_id,
+        license_uri,
+        redistribution,
+        intended_use,
+        state,
+    )) = base
+    else {
         return Ok(None);
     };
     let mut evidence_statement = connection.prepare(
@@ -378,7 +391,9 @@ fn transition_allowed(previous: ModelReviewState, next: ModelReviewState) -> boo
         ),
         ModelReviewState::MetadataIncomplete => matches!(
             next,
-            ModelReviewState::UnderReview | ModelReviewState::Rejected | ModelReviewState::Withdrawn
+            ModelReviewState::UnderReview
+                | ModelReviewState::Rejected
+                | ModelReviewState::Withdrawn
         ),
         ModelReviewState::UnderReview => matches!(
             next,
@@ -435,7 +450,9 @@ fn redistribution_from_db(value: &str) -> Result<RedistributionStatus, StoreErro
         "ALLOWED" => Ok(RedistributionStatus::Allowed),
         "PROHIBITED" => Ok(RedistributionStatus::Prohibited),
         "UNKNOWN" => Ok(RedistributionStatus::Unknown),
-        _ => Err(StoreError::CorruptStoredValue("unknown redistribution status")),
+        _ => Err(StoreError::CorruptStoredValue(
+            "unknown redistribution status",
+        )),
     }
 }
 
@@ -518,11 +535,7 @@ mod tests {
             .register_discovered(sample_record())
             .expect("register release");
         assert!(matches!(
-            store.set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved
-            ),
+            store.set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved),
             Err(StoreError::Registry(RegistryError::InvalidReviewTransition))
         ));
         assert!(store.audit_log().expect("read audit").is_empty());
@@ -542,12 +555,10 @@ mod tests {
             )
             .expect("begin review");
         assert!(matches!(
-            store.set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved
-            ),
-            Err(StoreError::Registry(RegistryError::InsufficientApprovalEvidence))
+            store.set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved),
+            Err(StoreError::Registry(
+                RegistryError::InsufficientApprovalEvidence
+            ))
         ));
         assert_eq!(
             store
