@@ -74,10 +74,16 @@ The Core now provides `ConversationTask`, which runs a conversation on a standar
 
 This is a thread-based execution boundary, not Tokio or an async runtime. Cancellation is cooperative: a model adapter must check the shared token during generation. A blocking adapter that never checks cancellation cannot be forcibly interrupted safely.
 
+## Local model catalog and lifecycle metadata
+
+The Core includes a metadata-only `ModelManager` for registering local model specifications and tracking `Registered`, `Loaded`, and `Failed` states. The initial artifact format contract is GGUF. Metadata validation checks the model identifier, display name, file extension, declared size, context window, license reference, and optional SHA-256 syntax.
+
+This catalog does not verify the actual file contents, calculate checksums, inspect licenses, reserve memory, or load/unload a model. Those actions must be performed by a trusted importer and a concrete inference runtime. A successful `mark_loaded` call records an external runtime result; it does not itself load a model.
+
 ## Proposed next steps
 
-1. Select and integrate a production local inference runtime with verified platform support and model licensing.
-2. Add model discovery, metadata validation, and resource-aware loading/unloading.
-3. Add persistent conversation storage and migration tests.
-4. Connect the Flutter shell to the Core through a narrow platform bridge.
-5. Add end-to-end tests using a small, redistributable test model where licensing permits.
+1. Implement a trusted model importer that verifies file existence, actual size, SHA-256 digest, provenance, and license metadata.
+2. Select and integrate a production local inference runtime with verified platform support and model licensing.
+3. Add resource-aware loading/unloading and memory-budget enforcement behind a runtime interface.
+4. Add persistent conversation and model-catalog storage with migration tests.
+5. Connect the Flutter shell to the Core through a narrow platform bridge and add end-to-end tests using a redistributable test model where licensing permits.
