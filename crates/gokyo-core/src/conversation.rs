@@ -59,34 +59,34 @@ impl<M: ModelAdapter> ConversationEngine<M> {
 
         self.model
             .generate_stream(request, cancellation, &mut |event| {
-            if cancellation.is_cancelled() {
-                return Err(CoreError::Cancelled);
-            }
-
-            match event {
-                ModelEvent::TextDelta { request_id, text } => {
-                    if request_id != request.id {
-                        return Err(CoreError::StreamRequestMismatch);
-                    }
-                    if completed {
-                        return Err(CoreError::StreamAlreadyCompleted);
-                    }
-                    output.push_str(&text);
-                    on_delta(&text);
+                if cancellation.is_cancelled() {
+                    return Err(CoreError::Cancelled);
                 }
-                ModelEvent::Completed { request_id } => {
-                    if request_id != request.id {
-                        return Err(CoreError::StreamRequestMismatch);
-                    }
-                    if completed {
-                        return Err(CoreError::StreamAlreadyCompleted);
-                    }
-                    completed = true;
-                }
-            }
 
-            Ok(())
-        })?;
+                match event {
+                    ModelEvent::TextDelta { request_id, text } => {
+                        if request_id != request.id {
+                            return Err(CoreError::StreamRequestMismatch);
+                        }
+                        if completed {
+                            return Err(CoreError::StreamAlreadyCompleted);
+                        }
+                        output.push_str(&text);
+                        on_delta(&text);
+                    }
+                    ModelEvent::Completed { request_id } => {
+                        if request_id != request.id {
+                            return Err(CoreError::StreamRequestMismatch);
+                        }
+                        if completed {
+                            return Err(CoreError::StreamAlreadyCompleted);
+                        }
+                        completed = true;
+                    }
+                }
+
+                Ok(())
+            })?;
 
         if cancellation.is_cancelled() {
             return Err(CoreError::Cancelled);
