@@ -35,10 +35,7 @@ mod tests {
     #[test]
     fn default_build_does_not_claim_inference_is_available() {
         #[cfg(not(feature = "llama-cpp"))]
-        assert_eq!(
-            backend_availability(),
-            BackendAvailability::FeatureDisabled
-        );
+        assert_eq!(backend_availability(), BackendAvailability::FeatureDisabled);
 
         #[cfg(feature = "llama-cpp")]
         assert_eq!(
