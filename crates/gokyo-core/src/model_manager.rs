@@ -118,9 +118,7 @@ impl VerifiedArtifact {
 }
 
 /// Opens and verifies an artifact, retaining the exact verified file handle.
-pub fn open_verified_artifact(
-    spec: &ModelSpec,
-) -> Result<VerifiedArtifact, ModelManagerError> {
+pub fn open_verified_artifact(spec: &ModelSpec) -> Result<VerifiedArtifact, ModelManagerError> {
     spec.validate()?;
 
     let expected_checksum = spec
