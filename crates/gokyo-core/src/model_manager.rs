@@ -7,7 +7,7 @@
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 /// Supported local model artifact formats.
@@ -100,8 +100,27 @@ pub struct ArtifactVerification {
     pub checksum_sha256: String,
 }
 
-/// Verifies that an artifact exists and matches its declared size and SHA-256.
-pub fn verify_artifact(spec: &ModelSpec) -> Result<ArtifactVerification, ModelManagerError> {
+/// An opened artifact whose contents matched the registered size and checksum.
+///
+/// The owned file handle lets a runtime consume the same opened file that was
+/// verified, rather than reopening a path that may have been replaced.
+pub struct VerifiedArtifact {
+    file: File,
+    /// Integrity details established during verification.
+    pub verification: ArtifactVerification,
+}
+
+impl VerifiedArtifact {
+    /// Transfers the verified open file handle to a runtime implementation.
+    pub fn into_file(self) -> File {
+        self.file
+    }
+}
+
+/// Opens and verifies an artifact, retaining the exact verified file handle.
+pub fn open_verified_artifact(
+    spec: &ModelSpec,
+) -> Result<VerifiedArtifact, ModelManagerError> {
     spec.validate()?;
 
     let expected_checksum = spec
@@ -149,10 +168,21 @@ pub fn verify_artifact(spec: &ModelSpec) -> Result<ArtifactVerification, ModelMa
         return Err(ModelManagerError::ChecksumMismatch);
     }
 
-    Ok(ArtifactVerification {
-        size_bytes: actual_size,
-        checksum_sha256: actual_checksum,
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| ModelManagerError::ArtifactIo(error.to_string()))?;
+
+    Ok(VerifiedArtifact {
+        file,
+        verification: ArtifactVerification {
+            size_bytes: actual_size,
+            checksum_sha256: actual_checksum,
+        },
     })
+}
+
+/// Verifies an artifact and returns its integrity metadata.
+pub fn verify_artifact(spec: &ModelSpec) -> Result<ArtifactVerification, ModelManagerError> {
+    open_verified_artifact(spec).map(|artifact| artifact.verification)
 }
 
 /// Tracked lifecycle state for a catalog entry.
@@ -305,6 +335,26 @@ mod tests {
         ));
         std::fs::write(&path, contents).expect("write temporary model artifact");
         path
+    }
+
+    #[test]
+    fn verified_artifact_retains_open_file_handle_at_start() {
+        use std::io::Read;
+
+        let path = write_test_artifact(b"abc");
+        let mut model = spec();
+        model.artifact_path = path.clone();
+        model.size_bytes = 3;
+        model.checksum_sha256 =
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_owned());
+
+        let artifact = open_verified_artifact(&model).expect("artifact must verify");
+        let mut file = artifact.into_file();
+        let mut contents = Vec::new();
+        file.read_to_end(&mut contents)
+            .expect("read from verified handle");
+        assert_eq!(contents, b"abc");
+        std::fs::remove_file(path).expect("remove temporary artifact");
     }
 
     #[test]
