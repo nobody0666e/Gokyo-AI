@@ -217,8 +217,7 @@ fn worker_loop(mut engine: Box<dyn RuntimeEngine>, receiver: Receiver<Command>) 
                 reply,
             } => {
                 let mut emit = |event| events.send(event).map_err(|_| CoreError::Cancelled);
-                let result =
-                    engine.generate_stream(&model_id, &request, &cancellation, &mut emit);
+                let result = engine.generate_stream(&model_id, &request, &cancellation, &mut emit);
                 let _ = reply.send(result);
             }
             Command::Shutdown => break,
@@ -245,7 +244,10 @@ mod tests {
             _artifact: VerifiedArtifact,
             _options: RuntimeLoadOptions,
         ) -> Result<(), RuntimeError> {
-            self.calls.lock().expect("calls lock").push(format!("load:{}", spec.id));
+            self.calls
+                .lock()
+                .expect("calls lock")
+                .push(format!("load:{}", spec.id));
             Ok(())
         }
 
@@ -365,12 +367,9 @@ mod tests {
         };
         let cancellation = CancellationToken::new();
 
-        let result = actor.generate_stream(
-            "test-model",
-            &request,
-            &cancellation,
-            &mut |_| Err(CoreError::StreamRequestMismatch),
-        );
+        let result = actor.generate_stream("test-model", &request, &cancellation, &mut |_| {
+            Err(CoreError::StreamRequestMismatch)
+        });
 
         assert!(matches!(result, Err(RuntimeError::InferenceFailed(_))));
         assert!(cancellation.is_cancelled());
