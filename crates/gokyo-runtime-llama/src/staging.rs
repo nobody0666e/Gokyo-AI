@@ -237,9 +237,7 @@ mod tests {
             StagedArtifact::from_verified(artifact, &root).err(),
             Some(StagingError::ChecksumMismatch)
         );
-        let entries = fs::read_dir(&root)
-            .expect("read staging root")
-            .count();
+        let entries = fs::read_dir(&root).expect("read staging root").count();
         assert_eq!(entries, 1, "failed staging directory must be cleaned up");
         fs::remove_dir_all(root).expect("remove test root");
     }
