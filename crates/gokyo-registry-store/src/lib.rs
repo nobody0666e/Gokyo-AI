@@ -10,7 +10,7 @@ use gokyo_core::model_registry::{
     ModelReleaseRecord, ModelReviewState, RedistributionStatus, RegistryError, ReviewActor,
     ReviewAuditEvent,
 };
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 const SCHEMA_VERSION: i64 = 1;
 
