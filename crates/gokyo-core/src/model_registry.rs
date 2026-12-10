@@ -570,7 +570,7 @@ mod tests {
                 "publisher-tiny-model",
                 "1.0.0",
                 ModelReviewState::UnderReview,
-                "reviewer\\n17",
+                "reviewer\n17",
             ),
             Err(RegistryError::InvalidReviewerId)
         );
