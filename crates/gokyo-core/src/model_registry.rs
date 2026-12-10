@@ -107,8 +107,8 @@ impl ModelReleaseRecord {
     }
 
     fn validate_approval_evidence(&self) -> Result<(), RegistryError> {
-        if self.license_id.as_deref().is_none_or(str::is_empty)
-            || self.license_uri.as_deref().is_none_or(str::is_empty)
+        if self.license_id.as_deref().map_or(true, str::is_empty)
+            || self.license_uri.as_deref().map_or(true, str::is_empty)
             || self.provenance_evidence.is_empty()
             || self.provenance_evidence.iter().any(|item| item.trim().is_empty())
             || self.redistribution == RedistributionStatus::Unknown
