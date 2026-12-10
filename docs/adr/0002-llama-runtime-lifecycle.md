@@ -62,8 +62,13 @@ structured errors without corrupting registry state.
 
 Generation is serialized per worker in the first implementation. This avoids
 concurrent mutable access to a context and gives deterministic ownership.
-Parallel model execution can be considered later only after memory budgeting
-and backend concurrency behavior are measured.
+The pinned llama-cpp-2 0.1.161 source also documents that constructing multiple
+contexts from the same model in parallel is unsound because context creation
+may mutate model state. Therefore, context creation and generation for a given
+model must remain serialized; do not add a per-model context pool or parallel
+context creation as an optimization. Parallel model execution can be considered
+later only after the exact backend version explicitly supports it and memory
+budgeting and concurrency behavior are measured.
 
 ## Cancellation and streaming
 
