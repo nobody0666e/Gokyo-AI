@@ -2,6 +2,7 @@
 //!
 //! This crate intentionally contains no model runtime or network access yet.
 
+pub mod conversation;
 pub mod model;
 
 /// Stable identifier for a single Core request.
@@ -43,6 +44,8 @@ pub struct CoreResponse {
 pub enum CoreError {
     InvalidRequestId,
     EmptyInput,
+    ModelResponseMismatch,
+    EmptyModelOutput,
 }
 
 /// Validates a request without invoking a model.
