@@ -1,12 +1,12 @@
 //! Conversation orchestration for the Gokyo AI Core.
 //!
 //! The engine validates requests, delegates generation to a model adapter,
-//! and verifies the returned response envelope. It does not implement a model.
+//! and verifies response envelopes and streaming events. It does not implement a model.
 
-use crate::model::ModelAdapter;
+use crate::model::{CancellationToken, ModelAdapter, ModelEvent};
 use crate::{validate_request, CoreError, CoreRequest, CoreResponse};
 
-/// Coordinates one request/response cycle with a configured model adapter.
+/// Coordinates request/response cycles with a configured model adapter.
 pub struct ConversationEngine<M> {
     model: M,
 }
@@ -38,6 +38,70 @@ impl<M: ModelAdapter> ConversationEngine<M> {
 
         Ok(response)
     }
+
+    /// Processes a request through the streaming contract.
+    ///
+    /// The callback receives each validated text delta. The method returns
+    /// the complete assembled response only after a valid completion event.
+    pub fn process_stream(
+        &self,
+        request: &CoreRequest,
+        cancellation: &CancellationToken,
+        mut on_delta: impl FnMut(&str),
+    ) -> Result<CoreResponse, CoreError> {
+        validate_request(request)?;
+        if cancellation.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+
+        let mut output = String::new();
+        let mut completed = false;
+
+        self.model.generate_stream(request, cancellation, &mut |event| {
+            if cancellation.is_cancelled() {
+                return Err(CoreError::Cancelled);
+            }
+
+            match event {
+                ModelEvent::TextDelta { request_id, text } => {
+                    if request_id != request.id {
+                        return Err(CoreError::StreamRequestMismatch);
+                    }
+                    if completed {
+                        return Err(CoreError::StreamAlreadyCompleted);
+                    }
+                    output.push_str(&text);
+                    on_delta(&text);
+                }
+                ModelEvent::Completed { request_id } => {
+                    if request_id != request.id {
+                        return Err(CoreError::StreamRequestMismatch);
+                    }
+                    if completed {
+                        return Err(CoreError::StreamAlreadyCompleted);
+                    }
+                    completed = true;
+                }
+            }
+
+            Ok(())
+        })?;
+
+        if cancellation.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        if !completed {
+            return Err(CoreError::StreamNotCompleted);
+        }
+        if output.trim().is_empty() {
+            return Err(CoreError::EmptyModelOutput);
+        }
+
+        Ok(CoreResponse {
+            request_id: request.id.clone(),
+            output,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -59,6 +123,30 @@ mod tests {
             Ok(CoreResponse {
                 request_id: RequestId::new(self.response_id)?,
                 output: self.output.to_owned(),
+            })
+        }
+    }
+
+    struct BrokenStreamModel;
+
+    impl ModelAdapter for BrokenStreamModel {
+        fn id(&self) -> &'static str {
+            "broken-stream-model"
+        }
+
+        fn generate(&self, _request: &CoreRequest) -> Result<CoreResponse, CoreError> {
+            unreachable!("streaming test must use generate_stream")
+        }
+
+        fn generate_stream(
+            &self,
+            request: &CoreRequest,
+            _cancellation: &CancellationToken,
+            emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
+        ) -> Result<(), CoreError> {
+            emit(ModelEvent::TextDelta {
+                request_id: request.id.clone(),
+                text: "partial".to_owned(),
             })
         }
     }
@@ -117,5 +205,48 @@ mod tests {
         });
 
         assert_eq!(engine.process(&request()), Err(CoreError::EmptyModelOutput));
+    }
+
+    #[test]
+    fn streams_and_assembles_a_valid_response() {
+        let engine = ConversationEngine::new(MockModel {
+            response_id: "conversation-001",
+            output: "streamed response",
+        });
+        let cancellation = CancellationToken::new();
+        let mut received = String::new();
+
+        let response = engine
+            .process_stream(&request(), &cancellation, |delta| received.push_str(delta))
+            .expect("valid streamed response");
+
+        assert_eq!(received, "streamed response");
+        assert_eq!(response.output, received);
+    }
+
+    #[test]
+    fn rejects_a_stream_that_never_completes() {
+        let engine = ConversationEngine::new(BrokenStreamModel);
+        let cancellation = CancellationToken::new();
+
+        assert_eq!(
+            engine.process_stream(&request(), &cancellation, |_| {}),
+            Err(CoreError::StreamNotCompleted)
+        );
+    }
+
+    #[test]
+    fn rejects_a_request_cancelled_before_streaming() {
+        let engine = ConversationEngine::new(MockModel {
+            response_id: "conversation-001",
+            output: "must not appear",
+        });
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+
+        assert_eq!(
+            engine.process_stream(&request(), &cancellation, |_| {}),
+            Err(CoreError::Cancelled)
+        );
     }
 }
