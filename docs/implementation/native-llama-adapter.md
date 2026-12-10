@@ -1,6 +1,6 @@
 # Native llama.cpp adapter implementation plan
 
-- Status: Native loader and bounded raw-text generation implemented; real-model acceptance pending
+- Status: Native loader and bounded raw-text generation implemented; opt-in real-model acceptance harness added; real-model acceptance pending
 - Date: 2026-12-10
 - Crate: `gokyo-runtime-llama`
 - Pinned dependency: `llama-cpp-2 = 0.1.161`
@@ -57,14 +57,17 @@ The following API details were checked against the 0.1.161 documentation/source:
 
 ### D. Acceptance gates
 - [x] Feature-enabled compile.
-- [ ] Feature-enabled Clippy and test suite on CI.
+- [x] Feature-enabled Clippy on CI.
+- [ ] Feature-enabled unit and integration test suite on CI.
 - [x] Unit tests for incremental UTF-8 decoding and invalid byte sequences.
 - [ ] Unit tests for prompt bounds, cancellation, end-of-generation, and runtime error mapping.
 - [ ] A small GGUF fixture whose source, redistribution terms, and checksum provenance are recorded and reviewed.
-- [ ] A real prompt/response smoke test using that fixture.
-- [ ] Load -> generate -> unload -> reload lifecycle test.
-- [ ] Verify staged file remains present while loaded and is removed after unload.
-- Only after these gates pass may backend availability change from `AdapterNotImplemented`.
+- [x] Add an ignored, opt-in real-model integration harness at `crates/gokyo-runtime-llama/tests/real_model_smoke.rs`.
+- [ ] Run the harness with a real, independently verified GGUF artifact.
+- [ ] Confirm a non-empty response and completion event from the real model.
+- [ ] Confirm load -> generate -> unload -> reload -> unload.
+- [ ] Confirm the staged artifact is removed after each unload.
+- Only after these gates pass may backend availability change from `GenerationImplementedUnverified`.
 
 ## Explicit non-goals for the first adapter
 
@@ -83,3 +86,32 @@ The following API details were checked against the 0.1.161 documentation/source:
 - Batch construction: https://docs.rs/llama-cpp-2/0.1.161/llama_cpp_2/llama_batch/struct.LlamaBatch.html
 - Sampler: https://docs.rs/llama-cpp-2/0.1.161/llama_cpp_2/sampling/struct.LlamaSampler.html
 - Vocabulary: https://docs.rs/llama-cpp-2/0.1.161/llama_cpp_2/vocab/struct.LlamaVocab.html
+
+## Opt-in real-model smoke harness
+
+The ignored integration test uses the actual `RuntimeActor` and `NativeLlamaEngine`. It verifies the supplied file against an independently recorded byte size and SHA-256, loads it, requests a short response, checks the streaming completion event and non-empty output, unloads, confirms staging cleanup, then reloads and unloads again.
+
+Required environment variables:
+
+- `GOKYO_TEST_GGUF_PATH`: path to a local GGUF file.
+- `GOKYO_TEST_GGUF_SIZE_BYTES`: exact byte count, not a rounded MB display value.
+- `GOKYO_TEST_GGUF_SHA256`: independently recorded SHA-256 for that exact artifact.
+
+Run explicitly with:
+
+```sh
+GOKYO_TEST_GGUF_PATH=/path/to/model.gguf \
+GOKYO_TEST_GGUF_SIZE_BYTES=123456789 \
+GOKYO_TEST_GGUF_SHA256=<verified-64-hex-digest> \
+cargo test -p gokyo-runtime-llama --features llama-cpp --test real_model_smoke -- --ignored --nocapture
+```
+
+The test is ignored by default because the repository must not silently download or bundle model weights. A passing compile or an ignored test is not evidence of real-model inference.
+
+### Candidate fixture for evaluation (not approved)
+
+The Qwen organization hosts `Qwen2.5-0.5B-Instruct-GGUF`. Its model page declares Apache-2.0 and lists a Q4_K_M GGUF file at approximately 491 MB. The file page currently displays SHA-256 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`. Before using it as an acceptance fixture, pin the full immutable repository revision, independently record the exact byte count, re-check the license and provenance, and verify the downloaded bytes against the digest. It is only a candidate, not an approved or downloaded project dependency.
+
+- Model repository: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF
+- Q4_K_M artifact page: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+- Repository license file: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/LICENSE
