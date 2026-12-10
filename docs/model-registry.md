@@ -31,7 +31,7 @@ The Rust Core currently provides an in-memory catalog foundation:
 
 The HTTPS checks are intentionally basic syntax checks, not a complete URL parser or proof that a destination is trustworthy. Evidence links are references for human/policy review, not cryptographic publisher authentication.
 
-The catalog and its review audit history currently exist only in process memory. It has no durable database, authenticated reviewer identity, tamper-evident audit storage, migration strategy, API server, download/import worker, publisher-signature verifier, or user-facing model manager. Those remain separate implementation gates.
+The Core policy catalog remains in-memory, while the `gokyo-registry-store` crate now persists release metadata, ordered provenance evidence, review states, and review audit events in SQLite. Schema version 1 is created transactionally, and each review-state update plus its audit event is committed atomically. The SQLite store has reopen/persistence tests. Authenticated reviewer identity, tamper-evident audit storage, API server, download/import worker, publisher-signature verifier, and user-facing model manager are not implemented yet.
 
 ## Trust states
 
