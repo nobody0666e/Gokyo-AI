@@ -103,3 +103,15 @@ This is an interface contract, not a connected inference engine. The repository 
 
 The candidate binding's documented model loader accepts a filesystem path rather than Gokyo's verified open file handle. The adapter must not reopen the original artifact path. The current design gate is to copy from the verified handle into a private, exclusively-created staging artifact, verify the staged bytes again, protect the staging path for the native model lifetime, and clean it up after unload. This design still requires implementation and security tests.
 
+
+
+### Verified model artifact staging
+
+The isolated `gokyo-runtime-llama` crate now contains an initial staging
+primitive. It consumes the verified file handle from Core, copies the artifact
+into an exclusively-created child directory below an application-owned staging
+root, recalculates byte count and SHA-256, and owns cleanup through an RAII
+guard. The staging root must be private and trusted; platform-specific ACL
+enforcement, crash recovery, concurrency hardening, and native backend lifetime
+integration remain open acceptance work. This does not yet enable llama.cpp
+inference.
