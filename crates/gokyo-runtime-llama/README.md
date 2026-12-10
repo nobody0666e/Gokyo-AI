@@ -29,14 +29,21 @@ private, app-managed staging step:
 2. Copy it into an exclusively-created file inside a private staging directory.
 3. Calculate SHA-256 and byte count during the copy, then compare both with the
    verification metadata before publishing the staged path.
-4. Ensure the staging directory and file permissions prevent untrusted writes;
-   use platform-specific protections where required.
+4. On Unix, create the staging directory with mode 0700 and the staged file
+   with mode 0600. On Windows and other targets, establish equivalent
+   application-private ACLs before using the path; this crate does not claim
+   to configure those ACLs automatically.
 5. Keep the staged artifact alive and protected for the full native model
    lifetime, then clean it up after unload.
 6. Never silently reopen the original untrusted artifact path.
 
-The staging implementation must be tested for partial writes, interrupted
-copies, path substitution, cleanup, and concurrent access before it is used.
+The staging implementation currently verifies byte count and SHA-256 while
+copying from the verified handle, uses exclusive file creation, applies Unix
+0700/0600 permissions, and cleans up on ordinary error returns and drop.
+Automated coverage includes content mutation, symlink-root rejection,
+non-directory/missing roots, concurrent staging, and drop cleanup. Crash
+recovery, hostile writable-root races, Windows ACL configuration, and native
+loader lifetime integration remain open gates.
 
 ## Build and compatibility gates
 
@@ -45,10 +52,12 @@ feature-enabled build has not yet been proven against that MSRV or against
 Android/Windows toolchains. Do not raise the workspace MSRV or enable the
 feature by default without a separate compatibility review.
 
-The candidate uses generated native bindings and a C/C++ build. A working
-feature-enabled build requires a suitable Clang/libclang and native build
-environment. Target support must be demonstrated by actual builds, not inferred
-from upstream llama.cpp support.
+The candidate uses generated native bindings and a C/C++ build. Its published
+documentation states that Clang is required for bindgen, and the 0.1.161 model
+loader accepts a filesystem path rather than an already-open Rust file handle.
+The adapter must therefore use the verified-handle staging path above and keep
+the staging guard alive for the model lifetime. Target support must be
+demonstrated by actual builds, not inferred from upstream llama.cpp support.
 
 ## Required acceptance tests
 
