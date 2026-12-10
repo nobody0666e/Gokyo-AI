@@ -52,6 +52,26 @@ pub enum RedistributionStatus {
     Unknown,
 }
 
+/// Identity recorded for a model-review transition.
+///
+/// A reviewer ID is caller-supplied metadata, not proof of authentication.
+/// The API/service boundary must authenticate the caller before using it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewActor {
+    System,
+    Reviewer(String),
+}
+
+/// Append-only record of one successful review-state transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewAuditEvent {
+    pub model_id: String,
+    pub release_version: String,
+    pub previous_state: ModelReviewState,
+    pub next_state: ModelReviewState,
+    pub actor: ReviewActor,
+}
+
 /// Immutable metadata for one model release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelReleaseRecord {
@@ -174,12 +194,14 @@ pub enum RegistryError {
     DuplicateRelease,
     UnknownRelease,
     InvalidReviewTransition,
+    InvalidReviewerId,
 }
 
 /// In-memory index of immutable model releases.
 #[derive(Debug, Default)]
 pub struct ModelRegistry {
     releases: BTreeMap<(String, String), ModelReleaseRecord>,
+    audit_log: Vec<ReviewAuditEvent>,
 }
 
 impl ModelRegistry {
@@ -208,19 +230,55 @@ impl ModelRegistry {
             .get(&(model_id.to_owned(), release_version.to_owned()))
     }
 
-    /// Changes review state without allowing evidence-free approval.
+    /// Changes review state as an internal/system action.
     pub fn set_review_state(
         &mut self,
         model_id: &str,
         release_version: &str,
         next: ModelReviewState,
     ) -> Result<(), RegistryError> {
+        self.transition_review_state(model_id, release_version, next, ReviewActor::System)
+    }
+
+    /// Changes review state and records the caller-supplied reviewer ID.
+    ///
+    /// Authentication and authorization of this ID belong to the service
+    /// boundary; this in-memory core method does not authenticate identities.
+    pub fn set_review_state_by(
+        &mut self,
+        model_id: &str,
+        release_version: &str,
+        next: ModelReviewState,
+        reviewer_id: &str,
+    ) -> Result<(), RegistryError> {
+        if reviewer_id.trim().is_empty()
+            || reviewer_id.len() > 128
+            || reviewer_id.chars().any(char::is_control)
+        {
+            return Err(RegistryError::InvalidReviewerId);
+        }
+        self.transition_review_state(
+            model_id,
+            release_version,
+            next,
+            ReviewActor::Reviewer(reviewer_id.to_owned()),
+        )
+    }
+
+    fn transition_review_state(
+        &mut self,
+        model_id: &str,
+        release_version: &str,
+        next: ModelReviewState,
+        actor: ReviewActor,
+    ) -> Result<(), RegistryError> {
         let record = self
             .releases
             .get_mut(&(model_id.to_owned(), release_version.to_owned()))
             .ok_or(RegistryError::UnknownRelease)?;
 
-        let allowed = match record.review_state {
+        let previous = record.review_state;
+        let allowed = match previous {
             ModelReviewState::Discovered => matches!(
                 next,
                 ModelReviewState::MetadataIncomplete
@@ -263,7 +321,20 @@ impl ModelRegistry {
         }
 
         record.review_state = next;
+        let event = ReviewAuditEvent {
+            model_id: model_id.to_owned(),
+            release_version: release_version.to_owned(),
+            previous_state: previous,
+            next_state: next,
+            actor,
+        };
+        self.audit_log.push(event);
         Ok(())
+    }
+
+    /// Returns the in-memory review audit history in insertion order.
+    pub fn audit_log(&self) -> &[ReviewAuditEvent] {
+        &self.audit_log
     }
 
     /// Iterates immutable release records in stable model/version order.
@@ -460,6 +531,74 @@ mod tests {
             registry.iter_by_state(ModelReviewState::Discovered).count(),
             2
         );
+    }
+
+    #[test]
+    fn records_reviewer_identity_for_successful_transitions() {
+        let mut registry = ModelRegistry::new();
+        registry
+            .register_discovered(record())
+            .expect("valid record");
+        registry
+            .set_review_state_by(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::UnderReview,
+                "reviewer-17",
+            )
+            .expect("reviewer transition");
+
+        let events = registry.audit_log();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].previous_state, ModelReviewState::Discovered);
+        assert_eq!(events[0].next_state, ModelReviewState::UnderReview);
+        assert_eq!(
+            events[0].actor,
+            ReviewActor::Reviewer("reviewer-17".to_owned())
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_reviewer_ids_without_mutating_state_or_audit() {
+        let mut registry = ModelRegistry::new();
+        registry
+            .register_discovered(record())
+            .expect("valid record");
+
+        assert_eq!(
+            registry.set_review_state_by(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::UnderReview,
+                "reviewer\\n17",
+            ),
+            Err(RegistryError::InvalidReviewerId)
+        );
+        assert!(registry.audit_log().is_empty());
+        assert_eq!(
+            registry
+                .get("publisher-tiny-model", "1.0.0")
+                .expect("record exists")
+                .review_state,
+            ModelReviewState::Discovered
+        );
+    }
+
+    #[test]
+    fn failed_transition_does_not_append_audit_event() {
+        let mut registry = ModelRegistry::new();
+        registry
+            .register_discovered(record())
+            .expect("valid record");
+        assert_eq!(
+            registry.set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::Approved
+            ),
+            Err(RegistryError::InvalidReviewTransition)
+        );
+        assert!(registry.audit_log().is_empty());
     }
 
     #[test]
