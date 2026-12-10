@@ -6,6 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 description = "Shared foundation and contracts for Gokyo AI Core."
 
+[dependencies]
+sha2 = "0.10.9"
+
 [lib]
 path = "src/lib.rs"
 
