@@ -1,0 +1,13 @@
+[package]
+name = "gokyo-registry-sqlite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "SQLite persistence foundation for the Gokyo model registry"
+
+[dependencies]
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+
+[lints]
+workspace = true
