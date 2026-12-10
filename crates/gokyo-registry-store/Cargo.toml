@@ -8,7 +8,7 @@ description = "Persistent SQLite storage for the Gokyo model registry."
 
 [dependencies]
 gokyo-core = { path = "../gokyo-core" }
-rusqlite = { version = "=0.31.0", features = ["bundled"] }
+rusqlite = { version = "=0.32.1", features = ["bundled"] }
 
 [lints]
 workspace = true
