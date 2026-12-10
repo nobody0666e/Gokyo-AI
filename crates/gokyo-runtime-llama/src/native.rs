@@ -92,6 +92,7 @@ impl RuntimeEngine for NativeLlamaEngine {
             || options.context_window == 0
             || options.context_window > spec.context_window
             || options.memory_budget_bytes == 0
+            || options.allow_gpu
         {
             return Err(RuntimeError::InvalidLoadOptions);
         }
