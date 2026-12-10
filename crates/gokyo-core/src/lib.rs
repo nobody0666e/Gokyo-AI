@@ -3,8 +3,8 @@
 //! This crate intentionally contains no model runtime or network access yet.
 
 pub mod conversation;
-pub mod task;
 pub mod model;
+pub mod task;
 
 /// Stable identifier for a single Core request.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
