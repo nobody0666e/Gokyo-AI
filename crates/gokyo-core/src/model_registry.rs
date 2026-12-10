@@ -591,11 +591,7 @@ mod tests {
             .register_discovered(record())
             .expect("valid record");
         assert_eq!(
-            registry.set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved
-            ),
+            registry.set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved),
             Err(RegistryError::InvalidReviewTransition)
         );
         assert!(registry.audit_log().is_empty());
