@@ -31,7 +31,7 @@ The Rust Core currently provides an in-memory catalog foundation:
 
 The HTTPS checks are intentionally basic syntax checks, not a complete URL parser or proof that a destination is trustworthy. Evidence links are references for human/policy review, not cryptographic publisher authentication.
 
-The catalog currently exists only in process memory. It has no durable database, reviewer identity/audit log, migration strategy, API server, download/import worker, publisher-signature verifier, or user-facing model manager. Those remain separate implementation gates.
+The catalog and its review audit history currently exist only in process memory. It has no durable database, authenticated reviewer identity, tamper-evident audit storage, migration strategy, API server, download/import worker, publisher-signature verifier, or user-facing model manager. Those remain separate implementation gates.
 
 ## Trust states
 
