@@ -80,9 +80,15 @@ The Core includes a metadata-only `ModelManager` for registering local model spe
 
 This catalog does not verify the actual file contents, calculate checksums, inspect licenses, reserve memory, or load/unload a model. Those actions must be performed by a trusted importer and a concrete inference runtime. A successful `mark_loaded` call records an external runtime result; it does not itself load a model.
 
+## Model artifact verification
+
+The Core provides `verify_artifact`, which opens a registered local artifact, requires a declared SHA-256 checksum, checks that the opened object is a regular file, compares its actual byte length with the declared size, and calculates SHA-256 incrementally in fixed-size chunks. Verification fails closed when the checksum is absent or does not match.
+
+This verifies file integrity against the supplied checksum, not the authenticity of the publisher, the truth of a license declaration, or the safety of model architecture and metadata. Trusted provenance, license review, and runtime-level parser/resource protections remain separate requirements. The verifier does not download files or load model weights.
+
 ## Proposed next steps
 
-1. Implement a trusted model importer that verifies file existence, actual size, SHA-256 digest, provenance, and license metadata.
+1. Add trusted model provenance and license verification; file hashes alone do not authenticate publishers or licenses.
 2. Select and integrate a production local inference runtime with verified platform support and model licensing.
 3. Add resource-aware loading/unloading and memory-budget enforcement behind a runtime interface.
 4. Add persistent conversation and model-catalog storage with migration tests.
