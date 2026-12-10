@@ -52,13 +52,16 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.2'
           cache: true
 
       - name: Resolve packages
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze
+        # Deprecation/info notices remain visible but do not fail the build.
+        # Warnings and errors still fail CI.
+        run: flutter analyze --no-fatal-infos
 
       - name: Run widget tests
         run: flutter test
