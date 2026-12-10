@@ -352,6 +352,101 @@ mod tests {
         assert!(!actor.capabilities().gpu_acceleration);
     }
 
+
+    struct ConcurrencyProbeEngine {
+        active: Arc<std::sync::atomic::AtomicUsize>,
+        max_active: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl RuntimeEngine for ConcurrencyProbeEngine {
+        fn load(
+            &mut self,
+            _spec: ModelSpec,
+            _artifact: VerifiedArtifact,
+            _options: RuntimeLoadOptions,
+        ) -> Result<(), RuntimeError> {
+            Ok(())
+        }
+
+        fn unload(&mut self, _model_id: &str) -> Result<(), RuntimeError> {
+            Ok(())
+        }
+
+        fn generate_stream(
+            &mut self,
+            _model_id: &str,
+            request: &CoreRequest,
+            cancellation: &CancellationToken,
+            emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
+        ) -> Result<(), RuntimeError> {
+            use std::sync::atomic::Ordering;
+
+            if cancellation.is_cancelled() {
+                return Err(RuntimeError::Cancelled);
+            }
+
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_active.fetch_max(active, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            self.active.fetch_sub(1, Ordering::SeqCst);
+
+            emit(ModelEvent::Completed {
+                request_id: request.id.clone(),
+            })
+            .map_err(|error| RuntimeError::InferenceFailed(format!("{error:?}")))
+        }
+    }
+
+    #[test]
+    fn concurrent_requests_are_serialized_on_the_owner_worker() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Barrier};
+
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let actor = Arc::new(
+            RuntimeActor::new(
+                ConcurrencyProbeEngine {
+                    active: Arc::clone(&active),
+                    max_active: Arc::clone(&max_active),
+                },
+                capabilities(),
+            )
+            .expect("start runtime actor"),
+        );
+        let barrier = Arc::new(Barrier::new(3));
+        let workers: Vec<_> = (0..2)
+            .map(|index| {
+                let actor = Arc::clone(&actor);
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    let request = CoreRequest {
+                        id: RequestId::new(format!("parallel-{index}")).expect("valid id"),
+                        input: "hello".to_owned(),
+                    };
+                    let cancellation = CancellationToken::new();
+                    barrier.wait();
+                    actor
+                        .generate_stream(
+                            "test-model",
+                            &request,
+                            &cancellation,
+                            &mut |_| Ok(()),
+                        )
+                        .expect("serialized generation");
+                })
+            })
+            .collect();
+
+        barrier.wait();
+        for worker in workers {
+            worker.join().expect("generation worker");
+        }
+
+        assert_eq!(active.load(Ordering::SeqCst), 0);
+        assert_eq!(max_active.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn callback_failure_requests_cancellation_and_returns_error() {
         let actor = RuntimeActor::new(
