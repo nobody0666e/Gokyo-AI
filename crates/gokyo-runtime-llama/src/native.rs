@@ -214,13 +214,16 @@ impl RuntimeEngine for NativeLlamaEngine {
                 return Err(RuntimeError::Cancelled);
             }
             batch
-                .add(*token, position as i32, &[0], position + 1 == prompt_tokens.len())
+                .add(
+                    *token,
+                    position as i32,
+                    &[0],
+                    position + 1 == prompt_tokens.len(),
+                )
                 .map_err(|error| {
                     RuntimeError::InferenceFailed(format!("prompt batch rejected: {error:?}"))
                 })?;
-            if batch.n_tokens() as u32 == batch_capacity
-                || position + 1 == prompt_tokens.len()
-            {
+            if batch.n_tokens() as u32 == batch_capacity || position + 1 == prompt_tokens.len() {
                 context.decode(&mut batch).map_err(|error| {
                     RuntimeError::InferenceFailed(format!("prompt decode failed: {error:?}"))
                 })?;
@@ -230,7 +233,9 @@ impl RuntimeEngine for NativeLlamaEngine {
 
         let mut sampler = LlamaSampler::chain_simple([LlamaSampler::dist(42)]);
         let max_new_tokens = MAX_GENERATION_TOKENS.min(
-            loaded.context_window.saturating_sub(prompt_tokens.len() as u32),
+            loaded
+                .context_window
+                .saturating_sub(prompt_tokens.len() as u32),
         );
         let mut pending_utf8 = Vec::new();
 
@@ -265,7 +270,9 @@ impl RuntimeEngine for NativeLlamaEngine {
                 batch
                     .add(token, position as i32, &[0], true)
                     .map_err(|error| {
-                        RuntimeError::InferenceFailed(format!("generation batch rejected: {error:?}"))
+                        RuntimeError::InferenceFailed(format!(
+                            "generation batch rejected: {error:?}"
+                        ))
                     })?;
                 context.decode(&mut batch).map_err(|error| {
                     RuntimeError::InferenceFailed(format!("generation decode failed: {error:?}"))
