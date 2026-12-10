@@ -261,10 +261,7 @@ mod tests {
         let mut invalid = spec();
         invalid.checksum_sha256 = Some("not-a-checksum".to_owned());
 
-        assert_eq!(
-            invalid.validate(),
-            Err(ModelManagerError::InvalidChecksum)
-        );
+        assert_eq!(invalid.validate(), Err(ModelManagerError::InvalidChecksum));
     }
 
     #[test]
