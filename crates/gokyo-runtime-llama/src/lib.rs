@@ -7,6 +7,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod staging;
+
 /// Current implementation state of this crate's inference backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendAvailability {
