@@ -5,13 +5,14 @@ Gokyo Core's `LocalModelRuntime` contract.
 
 ## Current status
 
-**Experimental scaffold only. Local inference is not implemented.**
+**Experimental CPU inference implementation; real-model acceptance is still pending.**
 
 - The native dependency is optional and disabled by default.
 - `cargo test --workspace` must not require the llama.cpp native toolchain.
-- Enabling `--features llama-cpp` does not currently provide model loading or
-  text generation. The public availability API reports
-  `AdapterNotImplemented` rather than pretending otherwise.
+- Enabling `--features llama-cpp` provides staged GGUF loading and a bounded
+  raw-text token-generation path. The public availability API reports
+  `GenerationImplementedUnverified`: a real-model prompt/response smoke test
+  and lifecycle acceptance suite have not yet passed.
 - No llama.cpp types or native dependencies are exposed by `gokyo-core`.
 
 ## Candidate
@@ -42,8 +43,19 @@ copying from the verified handle, uses exclusive file creation, applies Unix
 0700/0600 permissions, and cleans up on ordinary error returns and drop.
 Automated coverage includes content mutation, symlink-root rejection,
 non-directory/missing roots, concurrent staging, and drop cleanup. Crash
-recovery, hostile writable-root races, Windows ACL configuration, and native
-loader lifetime integration remain open gates.
+recovery, hostile writable-root races, Windows ACL configuration, and a
+real-model native loader lifetime test remain open gates.
+
+## Current generation boundary
+
+The first generation path is deliberately raw-text rather than chat-template
+aware. It uses one context per serialized generation, CPU-only model loading,
+a fixed sampling seed, and a hard output cap of 256 tokens. It emits streaming
+text deltas and a completion event on normal completion. This is an experimental
+baseline, not a production chat implementation. Prompt roles, model-specific
+chat templates, configurable sampling, user-controlled output limits, and
+GPU execution are not implemented. A real, legally redistributable GGUF fixture
+is still required to validate actual text generation.
 
 ## Build and compatibility gates
 
