@@ -47,7 +47,7 @@ mod tests {
         #[cfg(feature = "llama-cpp")]
         assert_eq!(
             backend_availability(),
-            BackendAvailability::ModelLoadingOnly
+            BackendAvailability::GenerationImplementedUnverified
         );
     }
 }
