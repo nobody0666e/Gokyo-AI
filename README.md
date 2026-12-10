@@ -30,7 +30,7 @@ scripts/              Development and CI helpers
 ## Current implementation notes
 
 - The llama.cpp adapter is experimental and CPU-only. It reports `GenerationImplementedUnverified` until a real, legally redistributable GGUF model passes prompt/response and lifecycle tests.
-- Model trust, provenance, licensing, acquisition, and device-state requirements are specified in [docs/model-registry.md](docs/model-registry.md); the registry service itself is not implemented.
+- Core includes an in-memory model release registry with metadata validation and approval evidence gates. Persistent storage, audit history, acquisition, and network APIs are not implemented; see [docs/model-registry.md](docs/model-registry.md).
 - See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implemented boundaries and remaining acceptance work.
 
 ## Development principles
