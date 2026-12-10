@@ -427,12 +427,7 @@ mod tests {
                     let cancellation = CancellationToken::new();
                     barrier.wait();
                     actor
-                        .generate_stream(
-                            "test-model",
-                            &request,
-                            &cancellation,
-                            &mut |_| Ok(()),
-                        )
+                        .generate_stream("test-model", &request, &cancellation, &mut |_| Ok(()))
                         .expect("serialized generation");
                 })
             })
