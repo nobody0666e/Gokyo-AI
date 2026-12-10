@@ -225,6 +225,71 @@ mod tests {
         assert_eq!(response.output, received);
     }
 
+    struct ScriptedStreamModel {
+        events: Vec<ModelEvent>,
+    }
+
+    impl ModelAdapter for ScriptedStreamModel {
+        fn id(&self) -> &'static str {
+            "scripted-stream-model"
+        }
+
+        fn generate(&self, _request: &CoreRequest) -> Result<CoreResponse, CoreError> {
+            unreachable!("streaming tests must use generate_stream")
+        }
+
+        fn generate_stream(
+            &self,
+            _request: &CoreRequest,
+            _cancellation: &CancellationToken,
+            emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
+        ) -> Result<(), CoreError> {
+            for event in self.events.iter().cloned() {
+                emit(event)?;
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn rejects_stream_events_for_another_request() {
+        let engine = ConversationEngine::new(ScriptedStreamModel {
+            events: vec![ModelEvent::TextDelta {
+                request_id: RequestId::new("different-request").expect("valid id"),
+                text: "wrong stream".to_owned(),
+            }],
+        });
+        let cancellation = CancellationToken::new();
+
+        assert_eq!(
+            engine.process_stream(&request(), &cancellation, |_| {}),
+            Err(CoreError::StreamRequestMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_events_after_stream_completion() {
+        let request_id = RequestId::new("conversation-001").expect("valid id");
+        let engine = ConversationEngine::new(ScriptedStreamModel {
+            events: vec![
+                ModelEvent::TextDelta {
+                    request_id: request_id.clone(),
+                    text: "done".to_owned(),
+                },
+                ModelEvent::Completed {
+                    request_id: request_id.clone(),
+                },
+                ModelEvent::Completed { request_id },
+            ],
+        });
+        let cancellation = CancellationToken::new();
+
+        assert_eq!(
+            engine.process_stream(&request(), &cancellation, |_| {}),
+            Err(CoreError::StreamAlreadyCompleted)
+        );
+    }
+
     #[test]
     fn rejects_a_stream_that_never_completes() {
         let engine = ConversationEngine::new(BrokenStreamModel);
