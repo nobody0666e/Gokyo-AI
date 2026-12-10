@@ -57,7 +57,8 @@ impl<M: ModelAdapter> ConversationEngine<M> {
         let mut output = String::new();
         let mut completed = false;
 
-        self.model.generate_stream(request, cancellation, &mut |event| {
+        self.model
+            .generate_stream(request, cancellation, &mut |event| {
             if cancellation.is_cancelled() {
                 return Err(CoreError::Cancelled);
             }
