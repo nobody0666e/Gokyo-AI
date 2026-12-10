@@ -88,7 +88,7 @@ This verifies file integrity against the supplied checksum, not the authenticity
 
 ## Proposed next steps
 
-1. Implement a concrete llama.cpp-backed adapter behind the runtime contract, after validating platform support and dependency licensing.
+1. Prototype the isolated `gokyo-runtime-llama` adapter using the candidate and acceptance gates in [ADR-0001](adr/0001-local-inference-backend.md); keep native dependencies out of `gokyo-core`.
 2. Add trusted model provenance and license verification; file hashes alone do not authenticate publishers or licenses.
 3. Enforce resource-aware loading/unloading and memory budgets in the concrete backend.
 4. Add persistent conversation and model-catalog storage with migration tests.
