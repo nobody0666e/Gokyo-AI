@@ -11,6 +11,14 @@ The Model Registry is the authoritative catalog of models that Gokyo knows about
 
 The registry is metadata and policy infrastructure. It is not itself a model host, downloader, antivirus engine, or guarantee that a model is safe.
 
+## Review audit behavior
+
+Successful review-state transitions now append an in-memory audit event containing the model ID, immutable release version, previous state, next state, and actor category. Internal transitions are marked as `System`; caller-attributed transitions can use `set_review_state_by` with a reviewer ID.
+
+The reviewer ID is caller-supplied metadata only. It is not authenticated by the Core library. Any network or UI service exposing reviewer-attributed transitions must authenticate and authorize the caller before passing the ID. Failed transitions and invalid reviewer IDs do not append audit events.
+
+The audit history is process-local and is lost when the process exits. Durable, tamper-evident audit storage and authenticated reviewer identities are not implemented yet.
+
 ## Current Core implementation
 
 The Rust Core currently provides an in-memory catalog foundation:
