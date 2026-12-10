@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/gokyo-core",
+    "crates/gokyo-runtime-llama",
 ]
 
 [workspace.package]
