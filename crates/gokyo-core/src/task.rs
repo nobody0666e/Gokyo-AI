@@ -38,18 +38,14 @@ impl ConversationTask {
 
         let worker = thread::spawn(move || {
             let engine = ConversationEngine::new(model);
-            let result = engine.process_stream(
-                &request,
-                &worker_cancellation,
-                |delta| {
-                    if sender
-                        .send(ConversationUpdate::Delta(delta.to_owned()))
-                        .is_err()
-                    {
-                        worker_cancellation.cancel();
-                    }
-                },
-            );
+            let result = engine.process_stream(&request, &worker_cancellation, |delta| {
+                if sender
+                    .send(ConversationUpdate::Delta(delta.to_owned()))
+                    .is_err()
+                {
+                    worker_cancellation.cancel();
+                }
+            });
 
             let _ = sender.send(ConversationUpdate::Finished(result));
         });
