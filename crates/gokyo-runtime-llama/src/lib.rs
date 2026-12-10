@@ -1,7 +1,8 @@
 //! Isolated boundary for the experimental llama.cpp runtime.
 //!
-//! Verified GGUF staging and native model loading are implemented behind the
-//! optional feature. Token generation is still gated on its own acceptance tests.
+//! Verified GGUF staging, native model loading, and a bounded CPU token-generation
+//! path are implemented behind the optional feature. Real-model smoke testing is
+//! still required before treating inference as production-ready.
 
 #![forbid(unsafe_code)]
 
@@ -21,14 +22,14 @@ pub use native::NativeLlamaEngine;
 pub enum BackendAvailability {
     /// The optional native llama.cpp dependency is not enabled.
     FeatureDisabled,
-    /// Native GGUF model loading is available, but token generation is not implemented.
-    ModelLoadingOnly,
+    /// Native token generation is implemented, but has not passed a real-model smoke test.
+    GenerationImplementedUnverified,
 }
 
 /// Reports the current capability boundary of local inference.
 pub const fn backend_availability() -> BackendAvailability {
     if cfg!(feature = "llama-cpp") {
-        BackendAvailability::ModelLoadingOnly
+        BackendAvailability::GenerationImplementedUnverified
     } else {
         BackendAvailability::FeatureDisabled
     }
