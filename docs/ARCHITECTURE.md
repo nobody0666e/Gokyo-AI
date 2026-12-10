@@ -57,9 +57,21 @@ The following items are present in the repository:
 
 These are foundational contracts, not a connected AI runtime. No production model backend, streaming, cancellation, or persistent conversation storage is implemented yet.
 
+
+## Streaming and cancellation contract
+
+The Core now defines a backward-compatible model streaming interface:
+
+- `ModelEvent::TextDelta` carries a validated request identifier and a text fragment.
+- `ModelEvent::Completed` explicitly closes a response stream.
+- `CancellationToken` provides a clonable cancellation signal for adapters.
+- `ConversationEngine::process_stream` validates event identifiers, rejects duplicate completion or incomplete streams, assembles the final response, and forwards validated text fragments to a callback.
+
+The current interface is synchronous and callback-driven; it does not yet provide an async runtime, task scheduling, or guaranteed interruption of a blocking model call. The default adapter implementation wraps a complete response as one text fragment. A production local/cloud adapter must override streaming to emit incremental fragments and check cancellation between generation steps.
+
 ## Proposed next steps
 
-1. Complete CI verification for the conversation engine.
+1. Implement and test a production model adapter with true incremental generation and cooperative cancellation.
 2. Define an asynchronous model execution boundary with cancellation and streaming semantics.
 3. Add a real local model adapter behind the existing contract.
 4. Add conversation persistence and migration tests.
