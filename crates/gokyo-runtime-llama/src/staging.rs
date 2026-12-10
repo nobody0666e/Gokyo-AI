@@ -179,7 +179,11 @@ mod tests {
     }
 
     fn verified_fixture(root: &Path) -> VerifiedArtifact {
-        let source = root.join("source.gguf");
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static NEXT_FIXTURE_ID: AtomicU64 = AtomicU64::new(0);
+        let fixture_id = NEXT_FIXTURE_ID.fetch_add(1, Ordering::Relaxed);
+        let source = root.join(format!("source-{fixture_id}.gguf"));
         let bytes = b"verified-model-fixture";
         fs::write(&source, bytes).expect("write fixture");
         let spec = ModelSpec {
@@ -239,6 +243,88 @@ mod tests {
         );
         let entries = fs::read_dir(&root).expect("read staging root").count();
         assert_eq!(entries, 1, "failed staging directory must be cleaned up");
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
+
+    #[test]
+    fn rejects_non_directory_staging_root() {
+        let root = test_root();
+        let file_root = root.join("not-a-directory");
+        fs::write(&file_root, b"not a directory").expect("write root file");
+
+        let artifact = verified_fixture(&root);
+        assert_eq!(
+            StagedArtifact::from_verified(artifact, &file_root).err(),
+            Some(StagingError::InvalidRoot)
+        );
+
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
+    #[test]
+    fn rejects_missing_staging_root_without_leaking_a_directory() {
+        let root = test_root();
+        let missing = root.join("missing");
+        let artifact = verified_fixture(&root);
+
+        assert!(matches!(
+            StagedArtifact::from_verified(artifact, &missing),
+            Err(StagingError::Io(_))
+        ));
+        assert_eq!(fs::read_dir(&root).expect("read root").count(), 1);
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
+    #[test]
+    fn concurrent_staging_creates_distinct_live_artifacts() {
+        let root = test_root();
+        let artifacts: Vec<_> = (0..8).map(|_| verified_fixture(&root)).collect();
+        let workers: Vec<_> = artifacts
+            .into_iter()
+            .map(|artifact| {
+                let root = root.clone();
+                std::thread::spawn(move || {
+                    StagedArtifact::from_verified(artifact, &root).expect("stage concurrently")
+                })
+            })
+            .collect();
+
+        let staged: Vec<_> = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("staging worker"))
+            .collect();
+        let paths: std::collections::BTreeSet<_> =
+            staged.iter().map(|item| item.path().to_path_buf()).collect();
+
+        assert_eq!(paths.len(), 8, "every staged artifact must have a unique path");
+        for item in &staged {
+            assert!(item.path().is_file());
+            assert_eq!(item.size_bytes(), 22);
+        }
+        assert_eq!(fs::read_dir(&root).expect("read root").count(), 16);
+
+        drop(staged);
+        assert_eq!(fs::read_dir(&root).expect("read root after drop").count(), 8);
+        fs::remove_dir_all(root).expect("remove test root");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creates_staging_directories_with_owner_only_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = test_root();
+        let artifact = verified_fixture(&root);
+        let staged = StagedArtifact::from_verified(artifact, &root).expect("stage artifact");
+        let mode = fs::metadata(staged.path().parent().expect("staging directory"))
+            .expect("read directory metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+
+        assert_eq!(mode, 0o700);
+        drop(staged);
         fs::remove_dir_all(root).expect("remove test root");
     }
 
