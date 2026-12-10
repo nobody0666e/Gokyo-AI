@@ -1,6 +1,6 @@
 # Gokyo Model Registry
 
-- Status: Architecture specification; registry service and user interface are not implemented.
+- Status: In-memory Core registry foundation is implemented (release metadata validation, immutable release keys, trust-state transitions, and approval evidence gates). Persistent storage, registry service/API, download/import workflow, publisher-signature verification, and user interface are not implemented.
 - Scope: Core Alpha local-model discovery, trust evaluation, and lifecycle metadata.
 - Initial artifact target: GGUF.
 - Security posture: fail closed for integrity failures; never treat a checksum as proof of publisher identity or license rights.
