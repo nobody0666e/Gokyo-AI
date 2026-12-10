@@ -11,6 +11,20 @@ The Model Registry is the authoritative catalog of models that Gokyo knows about
 
 The registry is metadata and policy infrastructure. It is not itself a model host, downloader, antivirus engine, or guarantee that a model is safe.
 
+## Current Core implementation
+
+The Rust Core currently provides an in-memory catalog foundation:
+
+- Immutable release keys based on `(model_id, release_version)`; duplicate keys are rejected.
+- Basic required-field, identifier, GGUF filename, size, SHA-256, and HTTPS URI shape validation.
+- Explicit review-state transitions.
+- Approval is blocked unless license metadata, provenance evidence, and a known redistribution status are present.
+- Stable iteration and filtering by review state.
+
+The HTTPS checks are intentionally basic syntax checks, not a complete URL parser or proof that a destination is trustworthy. Evidence links are references for human/policy review, not cryptographic publisher authentication.
+
+The catalog currently exists only in process memory. It has no durable database, reviewer identity/audit log, migration strategy, API server, download/import worker, publisher-signature verifier, or user-facing model manager. Those remain separate implementation gates.
+
 ## Trust states
 
 Every model record has one registry review state:
