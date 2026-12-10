@@ -47,7 +47,10 @@ pub enum RuntimeError {
 /// Contract implemented by a concrete local inference backend.
 ///
 /// Loading receives the already-verified open file handle. Implementations
-/// must consume that handle rather than silently reopening the artifact path.
+/// must consume that handle directly or securely stage bytes copied from that
+/// same handle when a native API only accepts filesystem paths. They must never
+/// reopen the original untrusted artifact path. Any staged file must remain
+/// protected and alive until the backend has fully released the model.
 /// Runtime-specific parser limits and memory budgets remain mandatory.
 pub trait LocalModelRuntime: Send + Sync {
     /// Backend identifier, for example "llama-cpp".
