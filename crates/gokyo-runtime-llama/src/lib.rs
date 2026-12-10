@@ -1,27 +1,28 @@
 //! Isolated boundary for the experimental llama.cpp runtime.
 //!
-//! This crate intentionally does not expose a working inference adapter yet.
-//! The optional native dependency is kept out of default workspace builds
-//! until its toolchain, target, artifact-staging, and runtime acceptance gates
-//! have been demonstrated.
+//! The actor and staging primitives are implemented, while the concrete
+//! llama.cpp engine adapter remains behind a separate acceptance gate.
 
 #![forbid(unsafe_code)]
 
+pub mod actor;
 pub mod staging;
+
+pub use actor::{RuntimeActor, RuntimeEngine};
 
 /// Current implementation state of this crate's inference backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendAvailability {
     /// The optional native llama.cpp dependency is not enabled.
     FeatureDisabled,
-    /// The dependency feature is enabled, but the adapter is not implemented.
+    /// The dependency feature is enabled, but the native engine adapter is not implemented.
     AdapterNotImplemented,
 }
 
 /// Reports whether this crate can currently perform local inference.
 ///
 /// Enabling the `llama-cpp` feature only enables dependency resolution; it
-/// does not make inference available until a concrete adapter is implemented.
+/// does not make inference available until a concrete engine is implemented.
 pub const fn backend_availability() -> BackendAvailability {
     if cfg!(feature = "llama-cpp") {
         BackendAvailability::AdapterNotImplemented
