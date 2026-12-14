@@ -1,6 +1,6 @@
 # Gokyo Model Registry
 
-- Status: In-memory Core registry foundation is implemented. ADR 0004 and the first SQLite schema migration are committed, but the Rust persistence adapter and migration runner are not implemented. Registry service/API, download/import workflow, publisher-signature verification, and user interface are also not implemented.
+- Status: In-memory Core registry foundation and a SQLite persistence adapter are implemented. The adapter persists immutable release metadata, ordered provenance evidence, review state, and audit events with transactional state changes and reopen tests. Registry service/API, download/import workflow, publisher-signature verification, and user interface are not implemented.
 - Scope: Core Alpha local-model discovery, trust evaluation, and lifecycle metadata.
 - Initial artifact target: GGUF.
 - Security posture: fail closed for integrity failures; never treat a checksum as proof of publisher identity or license rights.
@@ -17,7 +17,7 @@ Successful review-state transitions now append an in-memory audit event containi
 
 The reviewer ID is caller-supplied metadata only. It is not authenticated by the Core library. Any network or UI service exposing reviewer-attributed transitions must authenticate and authorize the caller before passing the ID. Failed transitions and invalid reviewer IDs do not append audit events.
 
-The current in-memory audit history is lost when the process exits. The initial SQLite schema now defines an append-only audit table with UPDATE/DELETE rejection triggers, but no persistence adapter writes to it yet. Authenticated reviewer identities are not implemented.
+The Core in-memory audit history is lost when the process exits. The SQLite adapter persists audit events and installs UPDATE/DELETE rejection triggers; these provide database-level append-only behavior, not cryptographic tamper evidence. Authenticated reviewer identities are not implemented.
 
 ## Current Core implementation
 
@@ -31,7 +31,7 @@ The Rust Core currently provides an in-memory catalog foundation:
 
 The HTTPS checks are intentionally basic syntax checks, not a complete URL parser or proof that a destination is trustworthy. Evidence links are references for human/policy review, not cryptographic publisher authentication.
 
-The Core policy catalog remains in-memory, while the `gokyo-registry-store` crate now persists release metadata, ordered provenance evidence, review states, and review audit events in SQLite. Schema version 1 is created transactionally, and each review-state update plus its audit event is committed atomically. The SQLite store has reopen/persistence tests. Authenticated reviewer identity, tamper-evident audit storage, API server, download/import worker, publisher-signature verifier, and user-facing model manager are not implemented yet.
+The Core policy catalog remains in-memory, while the `gokyo-registry-store` crate persists release metadata, ordered provenance evidence, review states, and review audit events in SQLite. Schema version 1 is created transactionally, and each review-state update plus its audit event is committed atomically. The store has reopen/persistence tests and append-only audit triggers. Authenticated reviewer identity, tamper-evident audit storage, API server, download/import worker, publisher-signature verifier, and user-facing model manager are not implemented yet.
 
 ## Trust states
 
@@ -161,8 +161,8 @@ These routes are proposed contracts, not implemented endpoints. Mutating operati
 
 ## Durable storage decision
 
-ADR 0004 selects SQLite for the first local persistent registry, isolated behind a dedicated adapter crate so database dependencies do not enter `gokyo-core` or the inference runtime. The initial schema is committed at [`crates/gokyo-registry-sqlite/migrations/0001_initial.sql`](../crates/gokyo-registry-sqlite/migrations/0001_initial.sql).
+ADR 0004 selects SQLite for the first local persistent registry, isolated behind the `gokyo-registry-store` adapter so database dependencies do not enter `gokyo-core` or the inference runtime.
 
-The migration defines immutable release keys, ordered provenance evidence, review-state values, and an append-only audit table with UPDATE/DELETE rejection triggers. It also records the schema version. The SQL migration was syntax-checked against SQLite, including a basic foreign-key and audit-trigger check.
+The canonical adapter now provides schema versioning, transactional release registration, ordered provenance storage, review-state transitions, and atomic audit-event persistence. Reopen tests verify that release state and audit history survive closing and reopening the database. Database triggers reject UPDATE and DELETE operations on audit events. This is append-only protection inside the database, not cryptographic tamper evidence against an administrator who can replace or rewrite the database file.
 
-This is schema groundwork only. The migration runner, Rust adapter, transactional application methods, reopen/recovery tests, and platform-specific private database location are not implemented yet. The database audit table is append-only through its triggers, not cryptographically tamper-proof against an administrator who can replace the database file.
+The earlier `gokyo-registry-sqlite` schema-only crate duplicated the adapter boundary and used a separate schema representation. It has been removed from the workspace; `gokyo-registry-store` is the single canonical SQLite implementation. Authenticated reviewer identities, external service/API, migrations beyond schema version 1, and platform-specific private database location remain future work.
