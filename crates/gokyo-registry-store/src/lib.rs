@@ -108,7 +108,17 @@ impl SqliteModelRegistry {
                         REFERENCES model_releases(model_id, release_version)
                 );
                 CREATE INDEX review_audit_release_idx
-                    ON review_audit_events(model_id, release_version, id);",
+                    ON review_audit_events(model_id, release_version, id);
+                CREATE TRIGGER review_audit_no_update
+                BEFORE UPDATE ON review_audit_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'review audit is append-only');
+                END;
+                CREATE TRIGGER review_audit_no_delete
+                BEFORE DELETE ON review_audit_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'review audit is append-only');
+                END;",
             )?;
             transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             transaction.commit()?;
@@ -541,6 +551,31 @@ mod tests {
             Err(StoreError::Registry(RegistryError::InvalidReviewTransition))
         ));
         assert!(store.audit_log().expect("read audit").is_empty());
+    }
+
+    #[test]
+    fn audit_events_are_append_only() {
+        let mut store = SqliteModelRegistry::open_in_memory().expect("open store");
+        store
+            .register_discovered(sample_record())
+            .expect("register release");
+        store
+            .set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::UnderReview,
+            )
+            .expect("record review");
+
+        assert!(store
+            .connection
+            .execute("UPDATE review_audit_events SET next_state = 'APPROVED'", [])
+            .is_err());
+        assert!(store
+            .connection
+            .execute("DELETE FROM review_audit_events", [])
+            .is_err());
+        assert_eq!(store.audit_log().expect("read audit").len(), 1);
     }
 
     #[test]
