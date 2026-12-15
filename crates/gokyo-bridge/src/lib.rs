@@ -31,6 +31,7 @@ pub struct ValidatedRequest {
 pub enum BridgeError {
     InvalidRequestId,
     EmptyInput,
+    CoreFailure,
 }
 
 impl From<CoreError> for BridgeError {
@@ -40,7 +41,7 @@ impl From<CoreError> for BridgeError {
             CoreError::EmptyInput => Self::EmptyInput,
             // The facade only invokes request validation. Any other Core
             // error indicates a programming-contract mismatch.
-            _ => Self::EmptyInput,
+            _ => Self::CoreFailure,
         }
     }
 }
