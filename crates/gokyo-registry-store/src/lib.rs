@@ -604,7 +604,7 @@ mod tests {
         ));
 
         approve_release(&mut store);
-        let mut verified = store
+        let verified = store
             .open_verified_release_artifact("publisher-tiny-model", "1.0.0", &path, 2048)
             .expect("approved artifact verifies");
         let mut bytes = Vec::new();
