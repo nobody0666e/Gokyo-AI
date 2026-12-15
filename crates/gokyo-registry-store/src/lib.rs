@@ -6,9 +6,12 @@
 
 use std::path::Path;
 
-use gokyo_core::model_registry::{
-    ModelReleaseRecord, ModelReviewState, RedistributionStatus, RegistryError, ReviewActor,
-    ReviewAuditEvent,
+use gokyo_core::{
+    model_manager::{open_verified_artifact, ModelFormat, ModelManagerError, ModelSpec, VerifiedArtifact},
+    model_registry::{
+        ModelReleaseRecord, ModelReviewState, RedistributionStatus, RegistryError, ReviewActor,
+        ReviewAuditEvent,
+    },
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -22,6 +25,9 @@ pub enum StoreError {
     UnsupportedSchemaVersion(i64),
     CorruptStoredValue(&'static str),
     ArtifactSizeOutOfRange,
+    ModelNotApproved,
+    ArtifactFilenameMismatch,
+    ModelVerification(ModelManagerError),
 }
 
 impl From<rusqlite::Error> for StoreError {
@@ -173,6 +179,48 @@ impl SqliteModelRegistry {
         }
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Opens a registered model artifact only when its release is approved.
+    ///
+    /// The supplied filename must match the immutable registry record. The
+    /// returned handle is the exact file that passed size and SHA-256 checks;
+    /// callers should pass this handle to the staging/runtime pipeline rather
+    /// than reopening the path.
+    pub fn open_verified_release_artifact(
+        &self,
+        model_id: &str,
+        release_version: &str,
+        artifact_path: impl AsRef<Path>,
+        context_window: u32,
+    ) -> Result<VerifiedArtifact, StoreError> {
+        let record = self
+            .get(model_id, release_version)?
+            .ok_or(StoreError::Registry(RegistryError::UnknownRelease))?;
+
+        if record.review_state != ModelReviewState::Approved {
+            return Err(StoreError::ModelNotApproved);
+        }
+
+        let artifact_path = artifact_path.as_ref();
+        if artifact_path.file_name().and_then(|name| name.to_str())
+            != Some(record.artifact_filename.as_str())
+        {
+            return Err(StoreError::ArtifactFilenameMismatch);
+        }
+
+        let spec = ModelSpec {
+            id: record.model_id,
+            display_name: record.display_name,
+            artifact_path: artifact_path.to_path_buf(),
+            format: ModelFormat::Gguf,
+            size_bytes: record.size_bytes,
+            context_window,
+            license: record.license_id.unwrap_or_default(),
+            checksum_sha256: Some(record.sha256),
+        };
+
+        open_verified_artifact(&spec).map_err(StoreError::ModelVerification)
     }
 
     /// Loads one immutable release and its ordered provenance evidence.
@@ -503,6 +551,108 @@ mod tests {
             ],
             review_state: ModelReviewState::Rejected,
         }
+    }
+
+    fn write_registered_artifact(contents: &[u8]) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "gokyo-approved-model-{}-{}.gguf",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::write(&path, contents).expect("write test artifact");
+        path
+    }
+
+    fn approve_release(store: &mut SqliteModelRegistry) {
+        store
+            .set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::UnderReview,
+            )
+            .expect("begin review");
+        store
+            .set_review_state(
+                "publisher-tiny-model",
+                "1.0.0",
+                ModelReviewState::Approved,
+            )
+            .expect("approve release");
+    }
+
+    #[test]
+    fn verified_artifact_requires_approved_release_and_matches_registry_digest() {
+        use std::io::Read;
+
+        let path = write_registered_artifact(b"registered-model-bytes");
+        let mut record = sample_record();
+        record.artifact_filename = path
+            .file_name()
+            .expect("filename")
+            .to_string_lossy()
+            .into_owned();
+        record.size_bytes = 23;
+        record.sha256 =
+            "b4f8d3c7f7a9c1a8e7c9f3f5b0d7e3a9c1f5b2d8e6a4c0f7d9e1b3a5c7d9e0f1".to_owned();
+        let digest = {
+            use sha2::{Digest, Sha256};
+            format!("{:x}", Sha256::digest(b"registered-model-bytes"))
+        };
+        record.sha256 = digest;
+
+        let mut store = SqliteModelRegistry::open_in_memory().expect("open store");
+        store.register_discovered(record).expect("register release");
+        assert!(matches!(
+            store.open_verified_release_artifact(
+                "publisher-tiny-model",
+                "1.0.0",
+                &path,
+                2048
+            ),
+            Err(StoreError::ModelNotApproved)
+        ));
+
+        approve_release(&mut store);
+        let mut verified = store
+            .open_verified_release_artifact(
+                "publisher-tiny-model",
+                "1.0.0",
+                &path,
+                2048,
+            )
+            .expect("approved artifact verifies");
+        let mut bytes = Vec::new();
+        verified
+            .into_file()
+            .read_to_end(&mut bytes)
+            .expect("read verified handle");
+        assert_eq!(bytes, b"registered-model-bytes");
+        std::fs::remove_file(path).expect("remove test artifact");
+    }
+
+    #[test]
+    fn verified_artifact_rejects_filename_that_differs_from_registry() {
+        let path = write_registered_artifact(b"registered-model-bytes");
+        let mut store = SqliteModelRegistry::open_in_memory().expect("open store");
+        let mut record = sample_record();
+        record.size_bytes = 23;
+        record.sha256 = {
+            use sha2::{Digest, Sha256};
+            format!("{:x}", Sha256::digest(b"registered-model-bytes"))
+        };
+        store.register_discovered(record).expect("register release");
+        approve_release(&mut store);
+
+        assert!(matches!(
+            store.open_verified_release_artifact(
+                "publisher-tiny-model",
+                "1.0.0",
+                &path,
+                2048
+            ),
+            Err(StoreError::ArtifactFilenameMismatch)
+        ));
+        std::fs::remove_file(path).expect("remove test artifact");
     }
 
     #[test]
