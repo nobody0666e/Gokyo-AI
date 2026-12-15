@@ -591,9 +591,7 @@ mod tests {
             .expect("filename")
             .to_string_lossy()
             .into_owned();
-        record.size_bytes = 23;
-        record.sha256 =
-            "b4f8d3c7f7a9c1a8e7c9f3f5b0d7e3a9c1f5b2d8e6a4c0f7d9e1b3a5c7d9e0f1".to_owned();
+        record.size_bytes = b"registered-model-bytes".len() as u64;
         let digest = {
             use sha2::{Digest, Sha256};
             format!("{:x}", Sha256::digest(b"registered-model-bytes"))
@@ -635,7 +633,7 @@ mod tests {
         let path = write_registered_artifact(b"registered-model-bytes");
         let mut store = SqliteModelRegistry::open_in_memory().expect("open store");
         let mut record = sample_record();
-        record.size_bytes = 23;
+        record.size_bytes = b"registered-model-bytes".len() as u64;
         record.sha256 = {
             use sha2::{Digest, Sha256};
             format!("{:x}", Sha256::digest(b"registered-model-bytes"))
