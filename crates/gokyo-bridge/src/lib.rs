@@ -67,10 +67,7 @@ pub fn validate_conversation_request(
     };
     validate_request(&request).map_err(BridgeError::from)?;
 
-    Ok(ValidatedRequest {
-        request_id,
-        input,
-    })
+    Ok(ValidatedRequest { request_id, input })
 }
 
 #[cfg(test)]
@@ -88,11 +85,8 @@ mod tests {
 
     #[test]
     fn validates_a_normal_conversation_request() {
-        let request = validate_conversation_request(
-            "req-001".to_owned(),
-            "Hello Gokyo".to_owned(),
-        )
-        .expect("valid request");
+        let request = validate_conversation_request("req-001".to_owned(), "Hello Gokyo".to_owned())
+            .expect("valid request");
 
         assert_eq!(request.request_id, "req-001");
         assert_eq!(request.input, "Hello Gokyo");
