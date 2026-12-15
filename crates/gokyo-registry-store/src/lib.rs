@@ -630,12 +630,7 @@ mod tests {
         approve_release(&mut store);
 
         assert!(matches!(
-            store.open_verified_release_artifact(
-                "publisher-tiny-model",
-                "1.0.0",
-                &path,
-                2048
-            ),
+            store.open_verified_release_artifact("publisher-tiny-model", "1.0.0", &path, 2048),
             Err(StoreError::ArtifactFilenameMismatch)
         ));
         std::fs::remove_file(path).expect("remove test artifact");
