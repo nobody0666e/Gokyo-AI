@@ -7,7 +7,9 @@
 use std::path::Path;
 
 use gokyo_core::{
-    model_manager::{open_verified_artifact, ModelFormat, ModelManagerError, ModelSpec, VerifiedArtifact},
+    model_manager::{
+        open_verified_artifact, ModelFormat, ModelManagerError, ModelSpec, VerifiedArtifact,
+    },
     model_registry::{
         ModelReleaseRecord, ModelReviewState, RedistributionStatus, RegistryError, ReviewActor,
         ReviewAuditEvent,
@@ -572,11 +574,7 @@ mod tests {
             )
             .expect("begin review");
         store
-            .set_review_state(
-                "publisher-tiny-model",
-                "1.0.0",
-                ModelReviewState::Approved,
-            )
+            .set_review_state("publisher-tiny-model", "1.0.0", ModelReviewState::Approved)
             .expect("approve release");
     }
 
@@ -601,23 +599,13 @@ mod tests {
         let mut store = SqliteModelRegistry::open_in_memory().expect("open store");
         store.register_discovered(record).expect("register release");
         assert!(matches!(
-            store.open_verified_release_artifact(
-                "publisher-tiny-model",
-                "1.0.0",
-                &path,
-                2048
-            ),
+            store.open_verified_release_artifact("publisher-tiny-model", "1.0.0", &path, 2048),
             Err(StoreError::ModelNotApproved)
         ));
 
         approve_release(&mut store);
         let mut verified = store
-            .open_verified_release_artifact(
-                "publisher-tiny-model",
-                "1.0.0",
-                &path,
-                2048,
-            )
+            .open_verified_release_artifact("publisher-tiny-model", "1.0.0", &path, 2048)
             .expect("approved artifact verifies");
         let mut bytes = Vec::new();
         verified
