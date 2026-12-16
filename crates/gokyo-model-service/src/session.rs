@@ -471,9 +471,9 @@ mod tests {
         let task = session(
             vec![
                 ModelEvent::TextDelta {
-                request_id: wrong.id,
-                text: "wrong".to_owned(),
-            },
+                    request_id: wrong.id,
+                    text: "wrong".to_owned(),
+                },
                 completed(),
             ],
             2,
