@@ -296,6 +296,18 @@ mod tests {
     }
 
     #[test]
+    fn rejects_task_id_overflow_without_spawning_a_worker() {
+        let manager = manager();
+        manager.next_id.store(u64::MAX, Ordering::Relaxed);
+
+        assert_eq!(
+            manager.start(request()),
+            Err(TaskManagerStartError::TaskIdExhausted)
+        );
+        assert_eq!(manager.task_count().expect("count tasks"), 0);
+    }
+
+    #[test]
     fn rejects_unknown_task_cancellation() {
         let manager = manager();
         assert_eq!(
