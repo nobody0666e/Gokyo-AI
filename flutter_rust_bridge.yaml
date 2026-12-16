@@ -1,0 +1,5 @@
+rust_input: crate::api
+rust_root: crates/gokyo-bridge
+rust_output: src/frb_generated.rs
+dart_output: apps/gokyo_flutter/lib/src/rust
+web: false
