@@ -13,6 +13,9 @@ use gokyo_core::runtime::LocalModelRuntime;
 
 use crate::session::{GenerationSession, GenerationTask, GenerationUpdate, SessionStartError};
 
+/// Maximum number of tasks retained by one manager.
+pub const MAX_MANAGED_TASKS: usize = 4;
+
 /// Opaque numeric identity for one generation task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TaskId(u64);
@@ -36,6 +39,7 @@ impl TaskId {
 pub enum TaskManagerStartError {
     Session(SessionStartError),
     TaskIdExhausted,
+    TaskLimitReached,
     LockPoisoned,
 }
 
@@ -76,6 +80,14 @@ impl<R: LocalModelRuntime + 'static> GenerationTaskManager<R> {
 
     /// Starts generation and returns a stable task ID.
     pub fn start(&self, request: CoreRequest) -> Result<TaskId, TaskManagerStartError> {
+        let mut tasks = self
+            .tasks
+            .lock()
+            .map_err(|_| TaskManagerStartError::LockPoisoned)?;
+        if tasks.len() >= MAX_MANAGED_TASKS {
+            return Err(TaskManagerStartError::TaskLimitReached);
+        }
+
         let task = Arc::new(
             self.session
                 .start(request)
@@ -88,10 +100,7 @@ impl<R: LocalModelRuntime + 'static> GenerationTaskManager<R> {
             })
             .map_err(|_| TaskManagerStartError::TaskIdExhausted)?;
         let id = TaskId(raw_id);
-        self.tasks
-            .lock()
-            .map_err(|_| TaskManagerStartError::LockPoisoned)?
-            .insert(id, task);
+        tasks.insert(id, task);
         Ok(id)
     }
 
@@ -266,6 +275,25 @@ mod tests {
             manager.try_next_update(id),
             Err(TaskPollError::UnknownTask)
         );
+    }
+
+    #[test]
+    fn enforces_manager_task_limit_until_tasks_are_removed() {
+        let manager = manager();
+        let mut ids = Vec::new();
+        for _ in 0..MAX_MANAGED_TASKS {
+            ids.push(manager.start(request()).expect("start within limit"));
+        }
+        assert_eq!(
+            manager.start(request()),
+            Err(TaskManagerStartError::TaskLimitReached)
+        );
+
+        for id in ids {
+            manager.remove(id).expect("remove task");
+        }
+        assert_eq!(manager.task_count().expect("count tasks"), 0);
+        manager.start(request()).expect("slot becomes available");
     }
 
     #[test]
