@@ -347,7 +347,8 @@ mod tests {
             cancellation: &CancellationToken,
             emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
         ) -> Result<(), RuntimeError> {
-            for (index, event) in self.events.lock().expect("events lock").clone().into_iter().enumerate() {
+            let events = self.events.lock().expect("events lock").clone();
+            for (index, event) in events.into_iter().enumerate() {
                 if cancellation.is_cancelled() {
                     return Err(RuntimeError::Cancelled);
                 }
