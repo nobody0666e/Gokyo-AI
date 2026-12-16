@@ -16,10 +16,7 @@ pub fn get_bridge_status() -> BridgeStatus {
 ///
 /// Errors are deliberately converted to stable, UI-safe messages rather than
 /// exposing internal Core implementation details.
-pub fn validate_request(
-    request_id: String,
-    input: String,
-) -> Result<ValidatedRequest, String> {
+pub fn validate_request(request_id: String, input: String) -> Result<ValidatedRequest, String> {
     validate_conversation_request(request_id, input).map_err(|error| match error {
         BridgeError::InvalidRequestId => "The request identifier is invalid.".to_owned(),
         BridgeError::EmptyInput => "The request input cannot be empty.".to_owned(),
