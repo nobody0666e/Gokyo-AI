@@ -47,6 +47,10 @@ pub const GOKYO_UNKNOWN_MODEL: i32 = -4;
 pub const GOKYO_UNKNOWN_TASK: i32 = -5;
 pub const GOKYO_BUSY: i32 = -6;
 pub const GOKYO_RUNTIME_ERROR: i32 = -7;
+pub const GOKYO_MODEL_NOT_APPROVED: i32 = -8;
+pub const GOKYO_ARTIFACT_MISMATCH: i32 = -9;
+pub const GOKYO_ARTIFACT_INVALID: i32 = -10;
+pub const GOKYO_RESOURCE_LIMIT: i32 = -11;
 pub const GOKYO_PANIC: i32 = -127;
 
 /// Event kinds returned by gokyo_task_poll.
