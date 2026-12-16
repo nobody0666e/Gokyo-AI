@@ -230,7 +230,8 @@ mod tests {
         }
         assert_eq!(emitted.load(Ordering::SeqCst), UPDATE_CHANNEL_CAPACITY + 1);
         task.cancel();
-        task.join().expect("cancelled worker must finish after draining");
+        task.join()
+            .expect("cancelled worker must finish after draining");
         assert_eq!(emitted.load(Ordering::SeqCst), UPDATE_CHANNEL_CAPACITY + 1);
     }
 
