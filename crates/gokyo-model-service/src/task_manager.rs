@@ -5,11 +5,11 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{RecvError, TryRecvError};
+use std::sync::{Arc, Mutex};
 
-use gokyo_core::CoreRequest;
 use gokyo_core::runtime::LocalModelRuntime;
+use gokyo_core::CoreRequest;
 
 use crate::session::{GenerationSession, GenerationTask, GenerationUpdate, SessionStartError};
 
@@ -271,10 +271,7 @@ mod tests {
             other => panic!("unexpected poll result: {other:?}"),
         }
         manager.remove(id).expect("remove task");
-        assert_eq!(
-            manager.try_next_update(id),
-            Err(TaskPollError::UnknownTask)
-        );
+        assert_eq!(manager.try_next_update(id), Err(TaskPollError::UnknownTask));
     }
 
     #[test]
