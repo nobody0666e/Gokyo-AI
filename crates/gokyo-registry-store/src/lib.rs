@@ -44,6 +44,13 @@ impl From<RegistryError> for StoreError {
     }
 }
 
+
+/// A registry-derived model specification paired with its verified open file.
+pub struct VerifiedModelRelease {
+    pub spec: ModelSpec,
+    pub artifact: VerifiedArtifact,
+}
+
 /// SQLite-backed model release catalog and review audit store.
 pub struct SqliteModelRegistry {
     connection: Connection,
@@ -183,19 +190,17 @@ impl SqliteModelRegistry {
         Ok(())
     }
 
-    /// Opens a registered model artifact only when its release is approved.
+    /// Builds a runtime specification and opens the exact approved artifact.
     ///
-    /// The supplied filename must match the immutable registry record. The
-    /// returned handle is the exact file that passed size and SHA-256 checks;
-    /// callers should pass this handle to the staging/runtime pipeline rather
-    /// than reopening the path.
-    pub fn open_verified_release_artifact(
+    /// The release record is read once so the spec and verification metadata
+    /// come from the same immutable release snapshot.
+    pub fn open_verified_release(
         &self,
         model_id: &str,
         release_version: &str,
         artifact_path: impl AsRef<Path>,
         context_window: u32,
-    ) -> Result<VerifiedArtifact, StoreError> {
+    ) -> Result<VerifiedModelRelease, StoreError> {
         let record = self
             .get(model_id, release_version)?
             .ok_or(StoreError::Registry(RegistryError::UnknownRelease))?;
@@ -221,8 +226,23 @@ impl SqliteModelRegistry {
             license: record.license_id.unwrap_or_default(),
             checksum_sha256: Some(record.sha256),
         };
+        let artifact = open_verified_artifact(&spec).map_err(StoreError::ModelVerification)?;
+        Ok(VerifiedModelRelease { spec, artifact })
+    }
 
-        open_verified_artifact(&spec).map_err(StoreError::ModelVerification)
+    /// Opens only the verified file handle from an approved release.
+    ///
+    /// Prefer `open_verified_release` when the runtime also needs its
+    /// registry-derived `ModelSpec`.
+    pub fn open_verified_release_artifact(
+        &self,
+        model_id: &str,
+        release_version: &str,
+        artifact_path: impl AsRef<Path>,
+        context_window: u32,
+    ) -> Result<VerifiedArtifact, StoreError> {
+        self.open_verified_release(model_id, release_version, artifact_path, context_window)
+            .map(|release| release.artifact)
     }
 
     /// Loads one immutable release and its ordered provenance evidence.
