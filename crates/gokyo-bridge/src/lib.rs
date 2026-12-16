@@ -82,12 +82,10 @@ pub fn validate_conversation_request(
 
 
 
-use std::sync::mpsc::{RecvError, TryRecvError};
+use std::sync::mpsc::TryRecvError;
 
 use gokyo_core::model::ModelAdapter;
 use gokyo_core::task::{ConversationTask, ConversationUpdate};
-use gokyo_core::{CoreRequest, RequestId};
-
 /// Streaming event exposed by the application-facing bridge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeUpdate {
@@ -185,7 +183,88 @@ fn map_update(update: ConversationUpdate) -> BridgeUpdate {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::*;\n
+    use gokyo_core::model::{CancellationToken, ModelAdapter, ModelEvent};
+    use gokyo_core::{CoreResponse, RequestId};
+
+    struct EchoStreamModel;
+
+    impl ModelAdapter for EchoStreamModel {
+        fn id(&self) -> &'static str {
+            "bridge-echo-test"
+        }
+
+        fn generate(&self, request: &CoreRequest) -> Result<CoreResponse, CoreError> {
+            Ok(CoreResponse {
+                request_id: request.id.clone(),
+                output: request.input.clone(),
+            })
+        }
+
+        fn generate_stream(
+            &self,
+            request: &CoreRequest,
+            cancellation: &CancellationToken,
+            emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
+        ) -> Result<(), CoreError> {
+            if cancellation.is_cancelled() {
+                return Err(CoreError::Cancelled);
+            }
+            emit(ModelEvent::TextDelta {
+                request_id: request.id.clone(),
+                text: request.input.clone(),
+            })?;
+            emit(ModelEvent::Completed {
+                request_id: request.id.clone(),
+            })
+        }
+    }
+
+    #[test]
+    fn bridge_streams_core_task_updates_and_joins() {
+        let conversation = BridgeConversation::start(
+            EchoStreamModel,
+            "bridge-001".to_owned(),
+            "Hello through bridge".to_owned(),
+        )
+        .expect("valid bridge request");
+
+        assert_eq!(
+            conversation.recv().expect("delta"),
+            BridgeUpdate::Delta("Hello through bridge".to_owned())
+        );
+        assert_eq!(
+            conversation.recv().expect("finished"),
+            BridgeUpdate::Finished(Ok("Hello through bridge".to_owned()))
+        );
+        conversation.join().expect("worker joins");
+    }
+
+    #[test]
+    fn bridge_rejects_invalid_input_before_spawning() {
+        assert!(matches!(
+            BridgeConversation::start(
+                EchoStreamModel,
+                "bridge-002".to_owned(),
+                "   ".to_owned()
+            ),
+            Err(BridgeError::EmptyInput)
+        ));
+    }
+
+    #[test]
+    fn bridge_cancel_exposes_shared_cancellation_state() {
+        let conversation = BridgeConversation::start(
+            EchoStreamModel,
+            "bridge-003".to_owned(),
+            "cancel test".to_owned(),
+        )
+        .expect("valid bridge request");
+        conversation.cancel();
+        assert!(conversation.is_cancelled());
+        conversation.join().expect("worker joins");
+    }
+
 
     #[test]
     fn status_does_not_claim_a_runtime_is_connected() {
