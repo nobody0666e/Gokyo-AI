@@ -28,6 +28,38 @@ pub struct ModelLoadService<R> {
     runtime: R,
 }
 
+#[cfg(feature = "native-llama")]
+use std::path::PathBuf;
+
+#[cfg(feature = "native-llama")]
+use gokyo_core::model_manager::ModelFormat;
+#[cfg(feature = "native-llama")]
+use gokyo_core::runtime::RuntimeCapabilities;
+#[cfg(feature = "native-llama")]
+use gokyo_runtime_llama::{NativeLlamaEngine, RuntimeActor};
+
+impl ModelLoadService<RuntimeActor> {
+    /// Creates the concrete CPU-only llama.cpp runtime.
+    ///
+    /// The optional `native-llama` feature must be enabled. The staging
+    /// directory must already exist and be private to the application user.
+    #[cfg(feature = "native-llama")]
+    pub fn with_native_llama(
+        registry: SqliteModelRegistry,
+        staging_root: impl Into<PathBuf>,
+    ) -> Result<Self, ModelLoadError> {
+        let capabilities = RuntimeCapabilities {
+            supported_formats: vec![ModelFormat::Gguf],
+            streaming: true,
+            cooperative_cancellation: true,
+            gpu_acceleration: false,
+        };
+        let runtime = RuntimeActor::new(NativeLlamaEngine::new(staging_root), capabilities)
+            .map_err(ModelLoadError::Runtime)?;
+        Ok(Self { registry, runtime })
+    }
+}
+
 impl<R: LocalModelRuntime> ModelLoadService<R> {
     /// Creates a service around the persistent registry and runtime facade.
     pub fn new(registry: SqliteModelRegistry, runtime: R) -> Self {
