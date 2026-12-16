@@ -83,6 +83,8 @@ jobs:
 
   frb-codegen:
     name: Flutter Rust Bridge code generation
+    permissions:
+      contents: write
     if: github.event_name == 'push' && github.ref == 'refs/heads/feat/flutter-rust-bridge-core'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -100,6 +102,9 @@ jobs:
           flutter-version: '3.50.2'
           cache: true
 
+      - name: Generate Rust workspace lockfile
+        run: cargo generate-lockfile
+
       - name: Resolve Flutter dependencies
         working-directory: apps/gokyo_flutter
         run: flutter pub get
@@ -115,6 +120,26 @@ jobs:
           test -s crates/gokyo-bridge/src/frb_generated.rs
           test -d apps/gokyo_flutter/lib/src/rust
           find apps/gokyo_flutter/lib/src/rust -type f -maxdepth 2 -print
+
+      - name: Verify generated bindings are formatted and tracked
+        run: |
+          cargo fmt --all -- --check
+          git status --short
+
+      - name: Commit generated bindings and dependency lockfiles
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock apps/gokyo_flutter/pubspec.lock \
+            crates/gokyo-bridge/src/lib.rs \
+            crates/gokyo-bridge/src/frb_generated.rs \
+            apps/gokyo_flutter/lib/src/rust/
+          if git diff --cached --quiet; then
+            echo "Generated bindings and lockfiles are already up to date."
+          else
+            git commit -m "build: commit generated Flutter Rust bindings and lockfiles"
+            git push origin HEAD:feat/flutter-rust-bridge-core
+          fi
 
       - name: Upload generated bindings for review
         uses: actions/upload-artifact@v4
