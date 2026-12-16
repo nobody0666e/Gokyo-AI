@@ -80,8 +80,6 @@ pub fn validate_conversation_request(
     Ok(ValidatedRequest { request_id, input })
 }
 
-
-
 use std::sync::mpsc::TryRecvError;
 
 use gokyo_core::model::ModelAdapter;
@@ -106,11 +104,7 @@ pub struct BridgeConversation<M: ModelAdapter + 'static> {
 
 impl<M: ModelAdapter + 'static> BridgeConversation<M> {
     /// Validates and starts a conversation on the Core worker thread.
-    pub fn start(
-        model: M,
-        request_id: String,
-        input: String,
-    ) -> Result<Self, BridgeError> {
+    pub fn start(model: M, request_id: String, input: String) -> Result<Self, BridgeError> {
         let validated = validate_conversation_request(request_id, input)?;
         let id = RequestId::new(validated.request_id).map_err(BridgeError::from)?;
         let request = CoreRequest {
@@ -243,11 +237,7 @@ mod tests {
     #[test]
     fn bridge_rejects_invalid_input_before_spawning() {
         assert!(matches!(
-            BridgeConversation::start(
-                EchoStreamModel,
-                "bridge-002".to_owned(),
-                "   ".to_owned()
-            ),
+            BridgeConversation::start(EchoStreamModel, "bridge-002".to_owned(), "   ".to_owned()),
             Err(BridgeError::EmptyInput)
         ));
     }
@@ -264,7 +254,6 @@ mod tests {
         assert!(conversation.is_cancelled());
         conversation.join().expect("worker joins");
     }
-
 
     #[test]
     fn status_does_not_claim_a_runtime_is_connected() {
