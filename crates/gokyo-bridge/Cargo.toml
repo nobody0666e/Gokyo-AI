@@ -12,6 +12,7 @@ flutter_rust_bridge = "=2.12.0"
 
 [lib]
 path = "src/lib.rs"
+crate-type = ["cdylib", "staticlib", "rlib"]
 
 [lints]
 workspace = true
