@@ -5,6 +5,7 @@ members = [
     "crates/gokyo-registry-store",
     "crates/gokyo-runtime-llama",
     "crates/gokyo-model-service",
+    "crates/gokyo-ffi",
 ]
 
 [workspace.package]
