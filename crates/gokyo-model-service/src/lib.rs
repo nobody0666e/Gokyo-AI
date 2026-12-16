@@ -109,11 +109,7 @@ impl<R: LocalModelRuntime + 'static> ModelLoadService<R> {
         model_id: impl Into<String>,
         queue_capacity: usize,
     ) -> Result<GenerationSession<R>, SessionConfigError> {
-        GenerationSession::new(
-            Arc::clone(&self.runtime),
-            model_id,
-            queue_capacity,
-        )
+        GenerationSession::new(Arc::clone(&self.runtime), model_id, queue_capacity)
     }
 
     /// Streams generation synchronously from a model that has already been loaded.
