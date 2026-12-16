@@ -25,7 +25,7 @@ use gokyo_core::{CoreRequest, RequestId};
 use gokyo_model_service::session::{GenerationError, GenerationUpdate};
 #[cfg(feature = "native-llama")]
 use gokyo_model_service::task_manager::{
-    GenerationTaskManager, TaskManagerError, TaskPollError, TaskId,
+    GenerationTaskManager, TaskId, TaskManagerError, TaskPollError,
 };
 #[cfg(feature = "native-llama")]
 use gokyo_model_service::ModelLoadService;
@@ -193,13 +193,11 @@ pub unsafe extern "C" fn gokyo_service_create(
             Ok(value) => value,
             Err(_) => return GOKYO_RUNTIME_ERROR,
         };
-        let service = match ModelLoadService::with_native_llama(
-            registry,
-            PathBuf::from(staging_root),
-        ) {
-            Ok(value) => value,
-            Err(_) => return GOKYO_RUNTIME_ERROR,
-        };
+        let service =
+            match ModelLoadService::with_native_llama(registry, PathBuf::from(staging_root)) {
+                Ok(value) => value,
+                Err(_) => return GOKYO_RUNTIME_ERROR,
+            };
 
         let handle = Box::new(GokyoServiceHandle {
             state: Mutex::new(ServiceState {
@@ -386,37 +384,29 @@ pub unsafe extern "C" fn gokyo_task_poll(
                 unsafe {
                     ptr::write(
                         out_event,
-                        GokyoEvent::with_bytes(
-                            GOKYO_EVENT_DELTA,
-                            sequence,
-                            text.into_bytes(),
-                            0,
-                        ),
+                        GokyoEvent::with_bytes(GOKYO_EVENT_DELTA, sequence, text.into_bytes(), 0),
                     )
                 };
                 GOKYO_OK
             }
             Ok(GenerationUpdate::Finished { result, .. }) => {
-                let error_code = result.as_ref().err().map(generation_error_code).unwrap_or(0);
+                let error_code = result
+                    .as_ref()
+                    .err()
+                    .map(generation_error_code)
+                    .unwrap_or(0);
                 // SAFETY: validated non-null; caller owns the event record.
                 unsafe {
                     ptr::write(
                         out_event,
-                        GokyoEvent::with_bytes(
-                            GOKYO_EVENT_FINISHED,
-                            0,
-                            Vec::new(),
-                            error_code,
-                        ),
+                        GokyoEvent::with_bytes(GOKYO_EVENT_FINISHED, 0, Vec::new(), error_code),
                     )
                 };
                 GOKYO_OK
             }
             Err(TaskPollError::Empty) => GOKYO_POLL_EMPTY,
             Err(TaskPollError::UnknownTask) => GOKYO_UNKNOWN_TASK,
-            Err(TaskPollError::LockPoisoned | TaskPollError::Disconnected) => {
-                GOKYO_RUNTIME_ERROR
-            }
+            Err(TaskPollError::LockPoisoned | TaskPollError::Disconnected) => GOKYO_RUNTIME_ERROR,
         }
     })
 }
