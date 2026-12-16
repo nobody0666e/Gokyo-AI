@@ -88,17 +88,19 @@ impl<R: LocalModelRuntime + 'static> GenerationTaskManager<R> {
             return Err(TaskManagerStartError::TaskLimitReached);
         }
 
+        // The task-map mutex serializes ID allocation, so relaxed atomic
+        // access is sufficient and remains compatible with the declared MSRV.
+        let raw_id = self.next_id.load(Ordering::Relaxed);
+        let next_id = raw_id
+            .checked_add(1)
+            .ok_or(TaskManagerStartError::TaskIdExhausted)?;
+
         let task = Arc::new(
             self.session
                 .start(request)
                 .map_err(TaskManagerStartError::Session)?,
         );
-        let raw_id = self
-            .next_id
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                current.checked_add(1)
-            })
-            .map_err(|_| TaskManagerStartError::TaskIdExhausted)?;
+        self.next_id.store(next_id, Ordering::Relaxed);
         let id = TaskId(raw_id);
         tasks.insert(id, task);
         Ok(id)
