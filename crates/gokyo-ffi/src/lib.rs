@@ -573,3 +573,46 @@ pub unsafe extern "C" fn gokyo_service_destroy(handle: *mut GokyoServiceHandle) 
     // SAFETY: caller transfers ownership of the Box exactly once.
     unsafe { drop(Box::from_raw(handle)) };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+
+    #[test]
+    fn event_buffer_dispose_resets_the_record() {
+        let mut event = GokyoEvent::with_bytes(GOKYO_EVENT_DELTA, 7, b"hello".to_vec(), 0);
+        assert_eq!(event.data_len, 5);
+        assert!(!event.data.is_null());
+
+        // SAFETY: event owns a buffer created by with_bytes in this test.
+        unsafe { gokyo_event_dispose(&mut event) };
+
+        assert_eq!(event.kind, 0);
+        assert_eq!(event.sequence, 0);
+        assert!(event.data.is_null());
+        assert_eq!(event.data_len, 0);
+        assert_eq!(event.error_code, 0);
+    }
+
+    #[test]
+    fn event_dispose_accepts_an_empty_record() {
+        let mut event = GokyoEvent::empty();
+        // SAFETY: event is a valid initialized record with no owned buffer.
+        unsafe { gokyo_event_dispose(&mut event) };
+        assert_eq!(event.kind, 0);
+    }
+
+    #[test]
+    fn utf8_reader_rejects_null_and_accepts_valid_strings() {
+        assert_eq!(read_utf8(ptr::null()), Err(GOKYO_INVALID_ARGUMENT));
+        let value = CString::new("gokyo").expect("CString");
+        assert_eq!(read_utf8(value.as_ptr()), Ok("gokyo".to_owned()));
+    }
+
+    #[test]
+    fn ffi_guard_contains_panics() {
+        assert_eq!(ffi_guard(|| panic!("simulated panic")), GOKYO_PANIC);
+        assert_eq!(ffi_guard(|| GOKYO_OK), GOKYO_OK);
+    }
+}
