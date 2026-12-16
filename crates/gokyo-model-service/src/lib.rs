@@ -82,8 +82,10 @@ mod tests {
 
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
+    type LoadedState = Arc<Mutex<Option<(String, Vec<u8>)>>>;
+
     struct FakeRuntime {
-        loaded: Arc<Mutex<Option<(String, Vec<u8>)>>>,
+        loaded: LoadedState,
     }
 
     impl LocalModelRuntime for FakeRuntime {
@@ -136,13 +138,7 @@ mod tests {
         }
     }
 
-    fn setup(
-        approved: bool,
-    ) -> (
-        SqliteModelRegistry,
-        PathBuf,
-        Arc<Mutex<Option<(String, Vec<u8>)>>>,
-    ) {
+    fn setup(approved: bool) -> (SqliteModelRegistry, PathBuf, LoadedState) {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
