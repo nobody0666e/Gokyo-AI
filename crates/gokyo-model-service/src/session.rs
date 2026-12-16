@@ -450,6 +450,7 @@ mod tests {
         wrong.id = RequestId::new("other-request").expect("valid request ID");
         let task = session(
             vec![
+                ModelEvent::TextDelta {
                     request_id: wrong.id,
                     text: "wrong".to_owned(),
                 },
