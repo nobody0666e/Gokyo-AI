@@ -183,7 +183,7 @@ fn map_update(update: ConversationUpdate) -> BridgeUpdate {
 
 #[cfg(test)]
 mod tests {
-    use super::*;\n
+    use super::*;
     use gokyo_core::model::{CancellationToken, ModelAdapter, ModelEvent};
     use gokyo_core::{CoreResponse, RequestId};
 
