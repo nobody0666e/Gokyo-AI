@@ -288,3 +288,6 @@ mod tests {
         );
     }
 }
+
+/// Concrete, non-generic API surface intended for Flutter Rust Bridge codegen.
+pub mod api;
