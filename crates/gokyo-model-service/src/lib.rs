@@ -38,12 +38,12 @@ use gokyo_core::runtime::RuntimeCapabilities;
 #[cfg(feature = "native-llama")]
 use gokyo_runtime_llama::{NativeLlamaEngine, RuntimeActor};
 
+#[cfg(feature = "native-llama")]
 impl ModelLoadService<RuntimeActor> {
     /// Creates the concrete CPU-only llama.cpp runtime.
     ///
     /// The optional `native-llama` feature must be enabled. The staging
     /// directory must already exist and be private to the application user.
-    #[cfg(feature = "native-llama")]
     pub fn with_native_llama(
         registry: SqliteModelRegistry,
         staging_root: impl Into<PathBuf>,
