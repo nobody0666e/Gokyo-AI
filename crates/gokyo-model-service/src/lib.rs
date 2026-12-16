@@ -5,6 +5,7 @@
 //! runtime loading after the registry's approval and local integrity gates pass.
 
 pub mod session;
+pub mod task_manager;
 
 use std::path::Path;
 use std::sync::Arc;
