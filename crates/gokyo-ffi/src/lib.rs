@@ -25,8 +25,12 @@ use gokyo_core::{CoreRequest, RequestId};
 use gokyo_model_service::session::{GenerationError, GenerationUpdate};
 #[cfg(feature = "native-llama")]
 use gokyo_model_service::task_manager::{
-    GenerationTaskManager, TaskManagerError, TaskPollError, TaskId,
+    GenerationTaskManager, TaskManagerError, TaskManagerStartError, TaskPollError, TaskId,
 };
+#[cfg(feature = "native-llama")]
+use gokyo_model_service::ModelLoadError;
+#[cfg(feature = "native-llama")]
+use gokyo_registry_store::StoreError;
 #[cfg(feature = "native-llama")]
 use gokyo_model_service::ModelLoadService;
 #[cfg(feature = "native-llama")]
@@ -146,6 +150,34 @@ fn generation_error_code(error: &GenerationError) -> i32 {
 }
 
 #[cfg(feature = "native-llama")]
+fn model_load_error_code(error: &ModelLoadError) -> i32 {
+    match error {
+        ModelLoadError::Registry(StoreError::ModelNotApproved) => GOKYO_MODEL_NOT_APPROVED,
+        ModelLoadError::Registry(StoreError::ArtifactFilenameMismatch) => {
+            GOKYO_ARTIFACT_MISMATCH
+        }
+        ModelLoadError::Registry(StoreError::ModelVerification(_)) => {
+            GOKYO_ARTIFACT_INVALID
+        }
+        ModelLoadError::Runtime(gokyo_core::runtime::RuntimeError::ResourceLimitExceeded) => {
+            GOKYO_RESOURCE_LIMIT
+        }
+        _ => GOKYO_RUNTIME_ERROR,
+    }
+}
+
+#[cfg(feature = "native-llama")]
+fn task_start_error_code(error: &TaskManagerStartError) -> i32 {
+    match error {
+        TaskManagerStartError::TaskLimitReached => GOKYO_BUSY,
+        TaskManagerStartError::Session(
+            gokyo_model_service::session::SessionStartError::InvalidRequest(_),
+        ) => GOKYO_INVALID_ARGUMENT,
+        _ => GOKYO_RUNTIME_ERROR,
+    }
+}
+
+#[cfg(feature = "native-llama")]
 fn task_manager_error_code(error: &TaskManagerError) -> i32 {
     match error {
         TaskManagerError::UnknownTask => GOKYO_UNKNOWN_TASK,
@@ -261,12 +293,11 @@ pub unsafe extern "C" fn gokyo_model_load(
             memory_budget_bytes,
             allow_gpu: false,
         };
-        if state
+        if let Err(error) = state
             .service
             .load_release(&model_id, &release_version, artifact_path, options)
-            .is_err()
         {
-            return GOKYO_RUNTIME_ERROR;
+            return model_load_error_code(&error);
         }
 
         let manager = match state.service.task_manager(model_id.clone(), 32) {
@@ -337,7 +368,7 @@ pub unsafe extern "C" fn gokyo_task_start(
                 unsafe { *out_task_id = id.get() };
                 GOKYO_OK
             }
-            Err(_) => GOKYO_RUNTIME_ERROR,
+            Err(error) => task_start_error_code(&error),
         }
     })
 }
