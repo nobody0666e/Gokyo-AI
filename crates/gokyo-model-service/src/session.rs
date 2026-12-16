@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvError, TryRecvError, TrySendError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use gokyo_core::model::{CancellationToken, ModelEvent};
@@ -253,22 +253,22 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
             .map_err(|error| SessionStartError::WorkerSpawn(error.to_string()))?;
 
         Ok(GenerationTask {
-            receiver,
+            receiver: Mutex::new(receiver),
             cancellation,
             queued_deltas,
             queued_bytes,
-            worker: Some(worker),
+            worker: Mutex::new(Some(worker)),
         })
     }
 }
 
 /// A running generation with bounded streaming updates and cooperative cancel.
 pub struct GenerationTask {
-    receiver: Receiver<GenerationUpdate>,
+    receiver: Mutex<Receiver<GenerationUpdate>>,
     cancellation: CancellationToken,
     queued_deltas: Arc<AtomicUsize>,
     queued_bytes: Arc<AtomicUsize>,
-    worker: Option<JoinHandle<()>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl GenerationTask {
@@ -284,14 +284,14 @@ impl GenerationTask {
 
     /// Waits for the next update.
     pub fn recv(&self) -> Result<GenerationUpdate, RecvError> {
-        let update = self.receiver.recv()?;
+        let update = self.receiver.lock().expect("task receiver lock").recv()?;
         self.account_for_received_delta(&update);
         Ok(update)
     }
 
     /// Checks for an update without blocking.
     pub fn try_recv(&self) -> Result<GenerationUpdate, TryRecvError> {
-        let update = self.receiver.try_recv()?;
+        let update = self.receiver.lock().expect("task receiver lock").try_recv()?;
         self.account_for_received_delta(&update);
         Ok(update)
     }
@@ -304,8 +304,8 @@ impl GenerationTask {
     }
 
     /// Joins the worker and reports whether it panicked.
-    pub fn join(mut self) -> thread::Result<()> {
-        match self.worker.take() {
+    pub fn join(&self) -> thread::Result<()> {
+        match self.worker.lock().expect("task worker lock").take() {
             Some(worker) => worker.join(),
             None => Ok(()),
         }
