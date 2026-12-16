@@ -291,7 +291,11 @@ impl GenerationTask {
 
     /// Checks for an update without blocking.
     pub fn try_recv(&self) -> Result<GenerationUpdate, TryRecvError> {
-        let update = self.receiver.lock().expect("task receiver lock").try_recv()?;
+        let update = self
+            .receiver
+            .lock()
+            .expect("task receiver lock")
+            .try_recv()?;
         self.account_for_received_delta(&update);
         Ok(update)
     }
@@ -467,8 +471,7 @@ mod tests {
             .start(request())
             .expect("start task");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while !second_emit_attempted.load(Ordering::Acquire)
-            && std::time::Instant::now() < deadline
+        while !second_emit_attempted.load(Ordering::Acquire) && std::time::Instant::now() < deadline
         {
             thread::yield_now();
         }
