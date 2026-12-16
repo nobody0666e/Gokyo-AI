@@ -28,13 +28,9 @@ use gokyo_model_service::task_manager::{
     GenerationTaskManager, TaskId, TaskManagerError, TaskManagerStartError, TaskPollError,
 };
 #[cfg(feature = "native-llama")]
-use gokyo_model_service::ModelLoadError;
+use gokyo_model_service::{ModelLoadError, ModelLoadService};
 #[cfg(feature = "native-llama")]
-use gokyo_registry_store::StoreError;
-#[cfg(feature = "native-llama")]
-use gokyo_model_service::ModelLoadService;
-#[cfg(feature = "native-llama")]
-use gokyo_registry_store::SqliteModelRegistry;
+use gokyo_registry_store::{SqliteModelRegistry, StoreError};
 #[cfg(feature = "native-llama")]
 use gokyo_runtime_llama::RuntimeActor;
 
@@ -157,12 +153,8 @@ fn generation_error_code(error: &GenerationError) -> i32 {
 fn model_load_error_code(error: &ModelLoadError) -> i32 {
     match error {
         ModelLoadError::Registry(StoreError::ModelNotApproved) => GOKYO_MODEL_NOT_APPROVED,
-        ModelLoadError::Registry(StoreError::ArtifactFilenameMismatch) => {
-            GOKYO_ARTIFACT_MISMATCH
-        }
-        ModelLoadError::Registry(StoreError::ModelVerification(_)) => {
-            GOKYO_ARTIFACT_INVALID
-        }
+        ModelLoadError::Registry(StoreError::ArtifactFilenameMismatch) => GOKYO_ARTIFACT_MISMATCH,
+        ModelLoadError::Registry(StoreError::ModelVerification(_)) => GOKYO_ARTIFACT_INVALID,
         ModelLoadError::Runtime(gokyo_core::runtime::RuntimeError::ResourceLimitExceeded) => {
             GOKYO_RESOURCE_LIMIT
         }
@@ -295,9 +287,10 @@ pub unsafe extern "C" fn gokyo_model_load(
             memory_budget_bytes,
             allow_gpu: false,
         };
-        if let Err(error) = state
-            .service
-            .load_release(&model_id, &release_version, artifact_path, options)
+        if let Err(error) =
+            state
+                .service
+                .load_release(&model_id, &release_version, artifact_path, options)
         {
             return model_load_error_code(&error);
         }
