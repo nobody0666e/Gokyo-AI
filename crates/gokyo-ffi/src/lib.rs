@@ -118,6 +118,14 @@ struct ServiceState {
     managers: HashMap<String, GenerationTaskManager<RuntimeActor>>,
 }
 
+#[cfg(feature = "native-llama")]
+impl Drop for ServiceState {
+    fn drop(&mut self) {
+        // Cancel task workers before RuntimeActor is dropped and joined.
+        self.managers.clear();
+    }
+}
+
 /// Opaque owner of the model service and its per-model task managers.
 #[cfg(feature = "native-llama")]
 pub struct GokyoServiceHandle {
