@@ -151,7 +151,7 @@ impl<R: LocalModelRuntime + 'static> GenerationTaskManager<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::{GenerationError, GenerationUpdate};
+    use crate::session::GenerationUpdate;
     use gokyo_core::model::{CancellationToken, ModelEvent};
     use gokyo_core::model_manager::{ModelFormat, ModelSpec, VerifiedArtifact};
     use gokyo_core::runtime::{RuntimeCapabilities, RuntimeError, RuntimeLoadOptions};
@@ -250,10 +250,10 @@ mod tests {
     fn reports_empty_poll_and_unknown_task_distinctly() {
         let manager = manager();
         let id = manager.start(request()).expect("start task");
-        assert!(matches!(
-            manager.try_next_update(id),
-            Ok(GenerationUpdate::Delta { .. }) | Err(TaskPollError::Empty)
-        ));
+        match manager.try_next_update(id) {
+            Ok(GenerationUpdate::Delta { .. }) | Err(TaskPollError::Empty) => {}
+            other => panic!("unexpected poll result: {other:?}"),
+        }
         manager.remove(id).expect("remove task");
         assert_eq!(
             manager.try_next_update(id),
