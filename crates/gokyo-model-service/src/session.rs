@@ -23,9 +23,16 @@ pub const MAX_QUEUED_BYTES: usize = 1_048_576;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerationUpdate {
     /// A text fragment. Sequence numbers start at zero for each task.
-    Delta { request_id: RequestId, sequence: u64, text: String },
+    Delta {
+        request_id: RequestId,
+        sequence: u64,
+        text: String,
+    },
     /// The one terminal result for this task.
-    Finished { request_id: RequestId, result: Result<(), GenerationError> },
+    Finished {
+        request_id: RequestId,
+        result: Result<(), GenerationError>,
+    },
 }
 
 /// Why a generation task did not complete successfully.
@@ -75,7 +82,11 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
         if queue_capacity == 0 || queue_capacity > MAX_QUEUED_DELTAS {
             return Err(SessionConfigError::InvalidQueueCapacity);
         }
-        Ok(Self { runtime, model_id, queue_capacity })
+        Ok(Self {
+            runtime,
+            model_id,
+            queue_capacity,
+        })
     }
 
     /// Starts one generation on a dedicated worker thread.
@@ -118,7 +129,10 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                         }
 
                         match event {
-                            ModelEvent::TextDelta { request_id: event_id, text } => {
+                            ModelEvent::TextDelta {
+                                request_id: event_id,
+                                text,
+                            } => {
                                 if event_id != request_id {
                                     protocol_error = Some(CoreError::StreamRequestMismatch);
                                     return Err(CoreError::StreamRequestMismatch);
@@ -154,7 +168,8 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                                 let mut queued = worker_queued_deltas.load(Ordering::Acquire);
                                 loop {
                                     if queued >= capacity {
-                                        worker_queued_bytes.fetch_sub(delta_bytes, Ordering::AcqRel);
+                                        worker_queued_bytes
+                                            .fetch_sub(delta_bytes, Ordering::AcqRel);
                                         queue_full = true;
                                         worker_cancellation.cancel();
                                         return Err(CoreError::Cancelled);
@@ -198,7 +213,9 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                                     }
                                 }
                             }
-                            ModelEvent::Completed { request_id: event_id } => {
+                            ModelEvent::Completed {
+                                request_id: event_id,
+                            } => {
                                 if event_id != request_id {
                                     protocol_error = Some(CoreError::StreamRequestMismatch);
                                     return Err(CoreError::StreamRequestMismatch);
@@ -379,12 +396,16 @@ mod tests {
     }
 
     fn completed() -> ModelEvent {
-        ModelEvent::Completed { request_id: request().id }
+        ModelEvent::Completed {
+            request_id: request().id,
+        }
     }
 
     fn session(events: Vec<ModelEvent>, capacity: usize) -> GenerationSession<TestRuntime> {
         GenerationSession::new(
-            Arc::new(TestRuntime { events: Mutex::new(events) }),
+            Arc::new(TestRuntime {
+                events: Mutex::new(events),
+            }),
             "test-model",
             capacity,
         )
@@ -449,7 +470,10 @@ mod tests {
         wrong.id = RequestId::new("other-request").expect("valid request ID");
         let task = session(
             vec![
-                ModelEvent::TextDelta { request_id: wrong.id, text: "wrong".to_owned() },
+                ModelEvent::TextDelta {
+                request_id: wrong.id,
+                text: "wrong".to_owned(),
+            },
                 completed(),
             ],
             2,
@@ -513,7 +537,9 @@ mod tests {
 
     #[test]
     fn rejects_invalid_queue_capacity() {
-        let runtime = Arc::new(TestRuntime { events: Mutex::new(Vec::new()) });
+        let runtime = Arc::new(TestRuntime {
+            events: Mutex::new(Vec::new()),
+        });
         assert_eq!(
             GenerationSession::new(runtime, "test-model", 0).err(),
             Some(SessionConfigError::InvalidQueueCapacity)
