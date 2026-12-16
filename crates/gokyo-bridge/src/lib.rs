@@ -51,7 +51,6 @@ impl From<CoreError> for BridgeError {
             CoreError::StreamRequestMismatch
             | CoreError::StreamNotCompleted
             | CoreError::StreamAlreadyCompleted => Self::StreamFailure,
-            _ => Self::CoreFailure,
         }
     }
 }
@@ -179,7 +178,7 @@ fn map_update(update: ConversationUpdate) -> BridgeUpdate {
 mod tests {
     use super::*;
     use gokyo_core::model::{CancellationToken, ModelAdapter, ModelEvent};
-    use gokyo_core::{CoreResponse, RequestId};
+    use gokyo_core::CoreResponse;
 
     struct EchoStreamModel;
 
