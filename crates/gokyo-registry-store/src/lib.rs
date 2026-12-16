@@ -44,7 +44,6 @@ impl From<RegistryError> for StoreError {
     }
 }
 
-
 /// A registry-derived model specification paired with its verified open file.
 pub struct VerifiedModelRelease {
     pub spec: ModelSpec,
