@@ -96,6 +96,18 @@ Fields such as parameter count, context window, architecture, and hardware requi
 
 A checksum obtained from the same untrusted page as the file is useful for detecting accidental corruption, but does not independently establish publisher authenticity. Prefer signed releases or checksums distributed through a separately authenticated publisher channel. Record what was actually verified; never label a hash-only check as publisher verification.
 
+
+## Implemented approved-release verification path
+
+The SQLite adapter now exposes `open_verified_release_artifact(model_id, release_version, artifact_path, context_window)`. This is an implemented library operation, not an HTTP endpoint or a complete import workflow.
+
+Before opening the local artifact, the method loads the immutable release record and fails closed unless its review state is `APPROVED`. It also requires the supplied path's filename to match the registry's expected artifact filename. It then builds the GGUF `ModelSpec` from the stored release metadata and delegates to Core's verified-artifact opener.
+
+The returned `VerifiedArtifact` contains the already-open file handle and the verification result. The Core verification checks the exact byte length and SHA-256 against the values stored in the registry record. The caller must pass this handle onward to the runtime/staging boundary; it must not reopen the original path after verification. The llama runtime staging primitive is designed to copy from this handle and re-check the copied bytes.
+
+This gate establishes that the local bytes match the digest and size recorded in the approved registry entry. It does **not** independently prove publisher identity, signature authenticity, license rights, or that the model contents are safe. Approval remains a recorded review decision, and reviewer authentication/authorization still belongs to a future service boundary. The end-to-end service that obtains the approved release, invokes this method, stages the artifact, and calls `RuntimeActor.load` is not yet implemented.
+
+
 ## Local device state
 
 Local state is per device and separate from the global trust record:
