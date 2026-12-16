@@ -1,11 +1,9 @@
 //! Safe application-facing facade for the Gokyo Core.
 //!
-//! This crate contains the narrow application contract and the generated
-//! Flutter Rust Bridge transport. Generic model-worker handles remain Rust-only
-//! until a concrete runtime lifecycle is ready to expose safely.
-
-#[allow(unsafe_code)]
-mod frb_generated;
+//! This crate contains the narrow application contract. The generated
+//! Flutter Rust Bridge module is added and reviewed by the codegen workflow.
+//! Generic model-worker handles remain Rust-only until a concrete runtime
+//! lifecycle is ready to expose safely.
 
 use gokyo_core::{validate_request, CoreError, CoreRequest, RequestId};
 
