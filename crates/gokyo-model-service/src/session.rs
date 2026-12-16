@@ -3,7 +3,7 @@
 //! The queue stores at most the configured number of deltas. One extra slot is
 //! reserved for the terminal update, so a slow consumer cannot block reporting.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvError, TryRecvError, TrySendError};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -310,6 +310,7 @@ mod tests {
 
     struct TestRuntime {
         events: Mutex<Vec<ModelEvent>>,
+        second_emit_attempted: Option<Arc<AtomicBool>>,
     }
 
     impl LocalModelRuntime for TestRuntime {
@@ -346,11 +347,17 @@ mod tests {
             cancellation: &CancellationToken,
             emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
         ) -> Result<(), RuntimeError> {
-            for event in self.events.lock().expect("events lock").clone() {
+            for (index, event) in self.events.lock().expect("events lock").clone().into_iter().enumerate() {
                 if cancellation.is_cancelled() {
                     return Err(RuntimeError::Cancelled);
                 }
-                emit(event).map_err(|error| {
+                let result = emit(event);
+                if index == 1 {
+                    if let Some(attempted) = &self.second_emit_attempted {
+                        attempted.store(true, Ordering::Release);
+                    }
+                }
+                result.map_err(|error| {
                     if error == CoreError::Cancelled {
                         RuntimeError::Cancelled
                     } else {
@@ -385,7 +392,10 @@ mod tests {
 
     fn session(events: Vec<ModelEvent>, capacity: usize) -> GenerationSession<TestRuntime> {
         GenerationSession::new(
-            Arc::new(TestRuntime { events: Mutex::new(events) }),
+            Arc::new(TestRuntime {
+                events: Mutex::new(events),
+                second_emit_attempted: None,
+            }),
             "test-model",
             capacity,
         )
@@ -426,9 +436,26 @@ mod tests {
 
     #[test]
     fn bounded_queue_reports_overflow_and_keeps_terminal_slot() {
-        let task = session(vec![delta("A"), delta("B"), completed()], 1)
+        let second_emit_attempted = Arc::new(AtomicBool::new(false));
+        let runtime = TestRuntime {
+            events: Mutex::new(vec![delta("A"), delta("B"), completed()]),
+            second_emit_attempted: Some(Arc::clone(&second_emit_attempted)),
+        };
+        let task = GenerationSession::new(Arc::new(runtime), "test-model", 1)
+            .expect("valid session")
             .start(request())
             .expect("start task");
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !second_emit_attempted.load(Ordering::Acquire)
+            && std::time::Instant::now() < deadline
+        {
+            thread::yield_now();
+        }
+        assert!(
+            second_emit_attempted.load(Ordering::Acquire),
+            "worker should attempt the second delta before the consumer drains the queue"
+        );
 
         assert!(matches!(
             task.recv().expect("first delta"),
@@ -517,7 +544,10 @@ mod tests {
 
     #[test]
     fn rejects_invalid_queue_capacity() {
-        let runtime = Arc::new(TestRuntime { events: Mutex::new(Vec::new()) });
+        let runtime = Arc::new(TestRuntime {
+            events: Mutex::new(Vec::new()),
+            second_emit_attempted: None,
+        });
         assert_eq!(
             GenerationSession::new(runtime, "test-model", 0).err(),
             Some(SessionConfigError::InvalidQueueCapacity)
