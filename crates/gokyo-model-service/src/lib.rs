@@ -69,17 +69,15 @@ mod tests {
     use super::*;
     use gokyo_core::model::{CancellationToken, ModelEvent};
     use gokyo_core::model_manager::{ModelFormat, ModelSpec};
-    use gokyo_core::model_registry::{
-        ModelReleaseRecord, ModelReviewState, RedistributionStatus,
-    };
-    use gokyo_core::runtime::{RuntimeCapabilities};
+    use gokyo_core::model_registry::{ModelReleaseRecord, ModelReviewState, RedistributionStatus};
+    use gokyo_core::runtime::RuntimeCapabilities;
     use gokyo_core::{CoreError, CoreRequest};
     use sha2::{Digest, Sha256};
     use std::fs;
     use std::io::Read;
     use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
@@ -112,8 +110,7 @@ mod tests {
             let mut bytes = Vec::new();
             file.read_to_end(&mut bytes)
                 .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
-            *self.loaded.lock().expect("loaded lock") =
-                Some((spec.id.clone(), bytes));
+            *self.loaded.lock().expect("loaded lock") = Some((spec.id.clone(), bytes));
             Ok(())
         }
 
@@ -133,11 +130,19 @@ mod tests {
             _cancellation: &CancellationToken,
             _emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
         ) -> Result<(), RuntimeError> {
-            Err(RuntimeError::InferenceFailed("not used in this test".to_owned()))
+            Err(RuntimeError::InferenceFailed(
+                "not used in this test".to_owned(),
+            ))
         }
     }
 
-    fn setup(approved: bool) -> (SqliteModelRegistry, PathBuf, Arc<Mutex<Option<(String, Vec<u8>)>>>) {
+    fn setup(
+        approved: bool,
+    ) -> (
+        SqliteModelRegistry,
+        PathBuf,
+        Arc<Mutex<Option<(String, Vec<u8>)>>>,
+    ) {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock after epoch")
@@ -169,7 +174,9 @@ mod tests {
             review_state: ModelReviewState::Discovered,
         };
         let mut registry = SqliteModelRegistry::open_in_memory().expect("open registry");
-        registry.register_discovered(record).expect("register model");
+        registry
+            .register_discovered(record)
+            .expect("register model");
         registry
             .set_review_state("example-tiny", "1.0.0", ModelReviewState::UnderReview)
             .expect("start review");
@@ -210,8 +217,7 @@ mod tests {
         );
         service.unload("example-tiny").expect("unload model");
         assert!(loaded.lock().expect("loaded lock").is_none());
-        fs::remove_dir_all(path.parent().expect("test directory"))
-            .expect("remove test directory");
+        fs::remove_dir_all(path.parent().expect("test directory")).expect("remove test directory");
     }
 
     #[test]
