@@ -89,3 +89,12 @@ jobs:
 
       - name: Run model service native llama tests
         run: cargo test -p gokyo-model-service --features native-llama
+
+      - name: Check native FFI bridge
+        run: cargo check -p gokyo-ffi --features native-llama
+
+      - name: Run native FFI Clippy
+        run: cargo clippy -p gokyo-ffi --features native-llama --all-targets -- -D warnings
+
+      - name: Run native FFI tests
+        run: cargo test -p gokyo-ffi --features native-llama
