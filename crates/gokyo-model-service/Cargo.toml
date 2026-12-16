@@ -9,7 +9,11 @@ description = "Policy-checked model loading orchestration for Gokyo AI"
 [dependencies]
 gokyo-core = { path = "../gokyo-core" }
 gokyo-registry-store = { path = "../gokyo-registry-store" }
-gokyo-runtime-llama = { path = "../gokyo-runtime-llama" }
+gokyo-runtime-llama = { path = "../gokyo-runtime-llama", default-features = false }
+
+[features]
+default = []
+native-llama = ["gokyo-runtime-llama/llama-cpp"]
 
 [dev-dependencies]
 sha2 = "0.10.9"
