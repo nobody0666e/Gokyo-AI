@@ -14,6 +14,10 @@ use gokyo_core::{validate_request, CoreError, CoreRequest, RequestId};
 
 /// Maximum number of queued text deltas accepted by a generation task.
 pub const MAX_QUEUED_DELTAS: usize = 4096;
+/// Maximum UTF-8 bytes accepted in one delta.
+pub const MAX_DELTA_BYTES: usize = 65_536;
+/// Maximum UTF-8 bytes retained in a task's pending delta queue.
+pub const MAX_QUEUED_BYTES: usize = 1_048_576;
 
 /// A validated update delivered to the application layer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +34,7 @@ pub enum GenerationError {
     Runtime(RuntimeError),
     Protocol(CoreError),
     EventQueueFull,
+    DeltaTooLarge,
     ConsumerDisconnected,
     MissingCompletion,
     Cancelled,
@@ -83,6 +88,8 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
         let (sender, receiver) = mpsc::sync_channel(self.queue_capacity + 1);
         let queued_deltas = Arc::new(AtomicUsize::new(0));
         let worker_queued_deltas = Arc::clone(&queued_deltas);
+        let queued_bytes = Arc::new(AtomicUsize::new(0));
+        let worker_queued_bytes = Arc::clone(&queued_bytes);
         let cancellation = CancellationToken::new();
         let worker_cancellation = cancellation.clone();
         let runtime = Arc::clone(&self.runtime);
@@ -97,6 +104,7 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                 let mut completed = false;
                 let mut protocol_error = None;
                 let mut queue_full = false;
+                let mut delta_too_large = false;
                 let mut consumer_disconnected = false;
 
                 let runtime_result = runtime.generate_stream(
@@ -116,9 +124,37 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                                     return Err(CoreError::StreamRequestMismatch);
                                 }
 
+                                let delta_bytes = text.len();
+                                if delta_bytes > MAX_DELTA_BYTES {
+                                    delta_too_large = true;
+                                    worker_cancellation.cancel();
+                                    return Err(CoreError::Cancelled);
+                                }
+
+                                let mut queued_bytes_now =
+                                    worker_queued_bytes.load(Ordering::Acquire);
+                                loop {
+                                    let next = queued_bytes_now.saturating_add(delta_bytes);
+                                    if next > MAX_QUEUED_BYTES {
+                                        queue_full = true;
+                                        worker_cancellation.cancel();
+                                        return Err(CoreError::Cancelled);
+                                    }
+                                    match worker_queued_bytes.compare_exchange_weak(
+                                        queued_bytes_now,
+                                        next,
+                                        Ordering::AcqRel,
+                                        Ordering::Acquire,
+                                    ) {
+                                        Ok(_) => break,
+                                        Err(actual) => queued_bytes_now = actual,
+                                    }
+                                }
+
                                 let mut queued = worker_queued_deltas.load(Ordering::Acquire);
                                 loop {
                                     if queued >= capacity {
+                                        worker_queued_bytes.fetch_sub(delta_bytes, Ordering::AcqRel);
                                         queue_full = true;
                                         worker_cancellation.cancel();
                                         return Err(CoreError::Cancelled);
@@ -146,6 +182,7 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                                     }
                                     Err(TrySendError::Disconnected(_)) => {
                                         worker_queued_deltas.fetch_sub(1, Ordering::AcqRel);
+                                        worker_queued_bytes.fetch_sub(delta_bytes, Ordering::AcqRel);
                                         consumer_disconnected = true;
                                         worker_cancellation.cancel();
                                         Err(CoreError::Cancelled)
@@ -154,6 +191,7 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                                         // The reserved terminal slot makes this unreachable
                                         // unless the channel invariant is changed incorrectly.
                                         worker_queued_deltas.fetch_sub(1, Ordering::AcqRel);
+                                        worker_queued_bytes.fetch_sub(delta_bytes, Ordering::AcqRel);
                                         queue_full = true;
                                         worker_cancellation.cancel();
                                         Err(CoreError::Cancelled)
@@ -176,6 +214,8 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                     Err(GenerationError::Protocol(error))
                 } else if queue_full {
                     Err(GenerationError::EventQueueFull)
+                } else if delta_too_large {
+                    Err(GenerationError::DeltaTooLarge)
                 } else if consumer_disconnected {
                     Err(GenerationError::ConsumerDisconnected)
                 } else {
@@ -197,6 +237,7 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
             receiver,
             cancellation,
             queued_deltas,
+            queued_bytes,
             worker: Some(worker),
         })
     }
@@ -207,6 +248,7 @@ pub struct GenerationTask {
     receiver: Receiver<GenerationUpdate>,
     cancellation: CancellationToken,
     queued_deltas: Arc<AtomicUsize>,
+    queued_bytes: Arc<AtomicUsize>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -236,8 +278,9 @@ impl GenerationTask {
     }
 
     fn account_for_received_delta(&self, update: &GenerationUpdate) {
-        if matches!(update, GenerationUpdate::Delta { .. }) {
+        if let GenerationUpdate::Delta { text, .. } = update {
             self.queued_deltas.fetch_sub(1, Ordering::AcqRel);
+            self.queued_bytes.fetch_sub(text.len(), Ordering::AcqRel);
         }
     }
 
@@ -435,6 +478,23 @@ mod tests {
             GenerationUpdate::Finished {
                 request_id: request().id,
                 result: Err(GenerationError::MissingCompletion),
+            }
+        );
+        task.join().expect("worker did not panic");
+    }
+
+    #[test]
+    fn rejects_oversized_delta_and_still_reports_terminal_event() {
+        let huge = "x".repeat(MAX_DELTA_BYTES + 1);
+        let task = session(vec![delta(&huge), completed()], 2)
+            .start(request())
+            .expect("start task");
+
+        assert_eq!(
+            task.recv().expect("terminal update"),
+            GenerationUpdate::Finished {
+                request_id: request().id,
+                result: Err(GenerationError::DeltaTooLarge),
             }
         );
         task.join().expect("worker did not panic");
