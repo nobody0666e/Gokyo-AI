@@ -154,7 +154,8 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                                 let mut queued = worker_queued_deltas.load(Ordering::Acquire);
                                 loop {
                                     if queued >= capacity {
-                                        worker_queued_bytes.fetch_sub(delta_bytes, Ordering::AcqRel);
+                                        worker_queued_bytes
+                                            .fetch_sub(delta_bytes, Ordering::AcqRel);
                                         queue_full = true;
                                         worker_cancellation.cancel();
                                         return Err(CoreError::Cancelled);
@@ -449,7 +450,9 @@ mod tests {
         wrong.id = RequestId::new("other-request").expect("valid request ID");
         let task = session(
             vec![
-                ModelEvent::TextDelta { request_id: wrong.id, text: "wrong".to_owned() },
+                    request_id: wrong.id,
+                    text: "wrong".to_owned(),
+                },
                 completed(),
             ],
             2,
