@@ -86,6 +86,13 @@ packaging, cancellation, and platform smoke tests pass.
 
 ## Implementation status
 
-This ADR records the integration decision only. The Flutter shell is not yet
-connected to Rust, and no production conversation UI or model runtime
-connection is claimed by this document.
+The Rust workspace now contains a first application-facing `gokyo-bridge`
+facade (tracked in PR #3). It validates requests and wraps the Core
+`ConversationTask` with streaming updates, cooperative cancellation, and
+worker joining. Its generic Rust API is an intermediate contract, not generated
+FRB bindings.
+
+The Flutter shell is still not connected to Rust. FRB code generation,
+Dart-facing request handles, platform packaging, and a concrete model runtime
+connection remain outstanding. No production conversation UI or live
+inference capability is claimed at this stage.
