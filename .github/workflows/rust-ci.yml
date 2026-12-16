@@ -115,6 +115,21 @@ jobs:
       - name: Generate Rust and Dart bindings
         run: flutter_rust_bridge_codegen generate
 
+      - name: Scope unsafe allowance to generated FFI module
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("crates/gokyo-bridge/src/lib.rs")
+          source = path.read_text()
+          declaration = "mod frb_generated;"
+          scoped = "#[allow(unsafe_code)]\\nmod frb_generated;"
+          if scoped not in source:
+              if declaration not in source:
+                  raise SystemExit("FRB codegen did not inject its module declaration")
+              source = source.replace(declaration, scoped, 1)
+              path.write_text(source)
+          PY
+
       - name: Verify generated outputs
         run: |
           test -s crates/gokyo-bridge/src/frb_generated.rs
@@ -138,6 +153,8 @@ jobs:
             echo "Generated bindings and lockfiles are already up to date."
           else
             git commit -m "build: commit generated Flutter Rust bindings and lockfiles"
+            git fetch origin feat/flutter-rust-bridge-core
+            git rebase origin/feat/flutter-rust-bridge-core
             git push origin HEAD:feat/flutter-rust-bridge-core
           fi
 
