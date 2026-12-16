@@ -80,3 +80,12 @@ jobs:
 
       - name: Run llama.cpp feature tests
         run: cargo test -p gokyo-runtime-llama --features llama-cpp
+
+      - name: Check model service with native llama feature
+        run: cargo check -p gokyo-model-service --features native-llama
+
+      - name: Run model service native llama Clippy
+        run: cargo clippy -p gokyo-model-service --features native-llama --all-targets -- -D warnings
+
+      - name: Run model service native llama tests
+        run: cargo test -p gokyo-model-service --features native-llama
