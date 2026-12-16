@@ -15,7 +15,9 @@ license = "Apache-2.0"
 rust-version = "1.88"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Keep unsafe denied everywhere; the generated FFI module may opt in locally
+# once FRB codegen output is committed and reviewed.
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = "warn"
