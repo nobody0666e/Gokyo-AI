@@ -1,0 +1,236 @@
+//! Application-level orchestration for approved local model releases.
+//!
+//! This crate joins the persistent trust registry to the runtime boundary.
+//! It does not download models or authenticate reviewers; it only permits
+//! runtime loading after the registry's approval and local integrity gates pass.
+
+use std::path::Path;
+
+use gokyo_core::runtime::{LocalModelRuntime, RuntimeError, RuntimeLoadOptions};
+use gokyo_registry_store::{SqliteModelRegistry, StoreError};
+
+/// Failures while resolving and loading an approved model release.
+#[derive(Debug)]
+pub enum ModelLoadError {
+    Registry(StoreError),
+    Runtime(RuntimeError),
+}
+
+impl From<StoreError> for ModelLoadError {
+    fn from(error: StoreError) -> Self {
+        Self::Registry(error)
+    }
+}
+
+/// Connects approved registry releases to a concrete local inference runtime.
+pub struct ModelLoadService<R> {
+    registry: SqliteModelRegistry,
+    runtime: R,
+}
+
+impl<R: LocalModelRuntime> ModelLoadService<R> {
+    /// Creates a service around the persistent registry and runtime facade.
+    pub fn new(registry: SqliteModelRegistry, runtime: R) -> Self {
+        Self { registry, runtime }
+    }
+
+    /// Verifies and loads one approved release.
+    ///
+    /// The registry supplies both the runtime specification and the already
+    /// verified open file handle. No caller-provided model metadata is trusted.
+    pub fn load_release(
+        &self,
+        model_id: &str,
+        release_version: &str,
+        artifact_path: impl AsRef<Path>,
+        options: RuntimeLoadOptions,
+    ) -> Result<(), ModelLoadError> {
+        let release = self.registry.open_verified_release(
+            model_id,
+            release_version,
+            artifact_path,
+            options.context_window,
+        )?;
+        self.runtime
+            .load(&release.spec, release.artifact, &options)
+            .map_err(ModelLoadError::Runtime)
+    }
+
+    /// Unloads the named model through the same runtime boundary.
+    pub fn unload(&self, model_id: &str) -> Result<(), ModelLoadError> {
+        self.runtime
+            .unload(model_id)
+            .map_err(ModelLoadError::Runtime)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gokyo_core::model::{CancellationToken, ModelEvent};
+    use gokyo_core::model_manager::{ModelFormat, ModelSpec};
+    use gokyo_core::model_registry::{
+        ModelReleaseRecord, ModelReviewState, RedistributionStatus,
+    };
+    use gokyo_core::runtime::{RuntimeCapabilities};
+    use gokyo_core::{CoreError, CoreRequest};
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    use std::io::Read;
+    use std::sync::{Arc, Mutex};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct FakeRuntime {
+        loaded: Arc<Mutex<Option<(String, Vec<u8>)>>>,
+    }
+
+    impl LocalModelRuntime for FakeRuntime {
+        fn id(&self) -> &'static str {
+            "test-runtime"
+        }
+
+        fn capabilities(&self) -> RuntimeCapabilities {
+            RuntimeCapabilities {
+                supported_formats: vec![ModelFormat::Gguf],
+                streaming: true,
+                cooperative_cancellation: true,
+                gpu_acceleration: false,
+            }
+        }
+
+        fn load(
+            &self,
+            spec: &ModelSpec,
+            artifact: gokyo_core::model_manager::VerifiedArtifact,
+            _options: &RuntimeLoadOptions,
+        ) -> Result<(), RuntimeError> {
+            let mut file = artifact.into_file();
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)
+                .map_err(|error| RuntimeError::LoadFailed(error.to_string()))?;
+            *self.loaded.lock().expect("loaded lock") =
+                Some((spec.id.clone(), bytes));
+            Ok(())
+        }
+
+        fn unload(&self, model_id: &str) -> Result<(), RuntimeError> {
+            let mut loaded = self.loaded.lock().expect("loaded lock");
+            if loaded.as_ref().map(|(id, _)| id.as_str()) != Some(model_id) {
+                return Err(RuntimeError::UnloadFailed("model not loaded".to_owned()));
+            }
+            *loaded = None;
+            Ok(())
+        }
+
+        fn generate_stream(
+            &self,
+            _model_id: &str,
+            _request: &CoreRequest,
+            _cancellation: &CancellationToken,
+            _emit: &mut dyn FnMut(ModelEvent) -> Result<(), CoreError>,
+        ) -> Result<(), RuntimeError> {
+            Err(RuntimeError::InferenceFailed("not used in this test".to_owned()))
+        }
+    }
+
+    fn setup(approved: bool) -> (SqliteModelRegistry, PathBuf, Arc<Mutex<Option<(String, Vec<u8>)>>>) {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "gokyo-model-service-{}-{nonce}-{id}",
+            std::process::id()
+        ));
+        fs::create_dir(&root).expect("create test directory");
+        let path = root.join("tiny.gguf");
+        let bytes = b"test-model-artifact";
+        fs::write(&path, bytes).expect("write model fixture");
+
+        let record = ModelReleaseRecord {
+            model_id: "example-tiny".to_owned(),
+            display_name: "Example Tiny".to_owned(),
+            publisher: "Example Publisher".to_owned(),
+            source_uri: "https://example.org/models/tiny".to_owned(),
+            release_version: "1.0.0".to_owned(),
+            artifact_filename: "tiny.gguf".to_owned(),
+            size_bytes: bytes.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+            license_id: Some("Apache-2.0".to_owned()),
+            license_uri: Some("https://example.org/license".to_owned()),
+            redistribution: RedistributionStatus::Allowed,
+            intended_use: "inference".to_owned(),
+            provenance_evidence: vec!["https://example.org/releases/1.0.0".to_owned()],
+            review_state: ModelReviewState::Discovered,
+        };
+        let mut registry = SqliteModelRegistry::open_in_memory().expect("open registry");
+        registry.register_discovered(record).expect("register model");
+        registry
+            .set_review_state("example-tiny", "1.0.0", ModelReviewState::UnderReview)
+            .expect("start review");
+        if approved {
+            registry
+                .set_review_state("example-tiny", "1.0.0", ModelReviewState::Approved)
+                .expect("approve release");
+        }
+        let loaded = Arc::new(Mutex::new(None));
+        (registry, path, loaded)
+    }
+
+    fn options() -> RuntimeLoadOptions {
+        RuntimeLoadOptions {
+            context_window: 128,
+            memory_budget_bytes: 1024 * 1024,
+            allow_gpu: false,
+        }
+    }
+
+    #[test]
+    fn approved_release_flows_from_registry_into_runtime() {
+        let (registry, path, loaded) = setup(true);
+        let service = ModelLoadService::new(
+            registry,
+            FakeRuntime {
+                loaded: Arc::clone(&loaded),
+            },
+        );
+
+        service
+            .load_release("example-tiny", "1.0.0", &path, options())
+            .expect("load approved release");
+
+        assert_eq!(
+            loaded.lock().expect("loaded lock").as_ref(),
+            Some(&("example-tiny".to_owned(), b"test-model-artifact".to_vec()))
+        );
+        service.unload("example-tiny").expect("unload model");
+        assert!(loaded.lock().expect("loaded lock").is_none());
+        fs::remove_dir_all(path.parent().expect("test directory"))
+            .expect("remove test directory");
+    }
+
+    #[test]
+    fn unapproved_release_never_reaches_runtime() {
+        let (registry, path, loaded) = setup(false);
+        let service = ModelLoadService::new(
+            registry,
+            FakeRuntime {
+                loaded: Arc::clone(&loaded),
+            },
+        );
+
+        let result = service.load_release("example-tiny", "1.0.0", &path, options());
+
+        assert!(matches!(
+            result,
+            Err(ModelLoadError::Registry(StoreError::ModelNotApproved))
+        ));
+        assert!(loaded.lock().expect("loaded lock").is_none());
+        fs::remove_dir_all(path.parent().expect("test directory"))
+            .expect("remove test directory");
+    }
+}
