@@ -2,7 +2,7 @@ name: Rust CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, feat/flutter-rust-bridge-core]
     paths-ignore:
       - "docs/**"
       - "**/*.md"
@@ -79,3 +79,49 @@ jobs:
 
       - name: Run llama.cpp feature tests
         run: cargo test -p gokyo-runtime-llama --features llama-cpp
+
+
+  frb-codegen:
+    name: Flutter Rust Bridge code generation
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/flutter-rust-bridge-core'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.2'
+          cache: true
+
+      - name: Resolve Flutter dependencies
+        working-directory: apps/gokyo_flutter
+        run: flutter pub get
+
+      - name: Install pinned FRB code generator
+        run: cargo install flutter_rust_bridge_codegen --version 2.12.0 --locked
+
+      - name: Generate Rust and Dart bindings
+        run: flutter_rust_bridge_codegen generate
+
+      - name: Verify generated outputs
+        run: |
+          test -s crates/gokyo-bridge/src/frb_generated.rs
+          test -d apps/gokyo_flutter/lib/src/rust
+          find apps/gokyo_flutter/lib/src/rust -type f -maxdepth 2 -print
+
+      - name: Upload generated bindings for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: gokyo-frb-generated
+          path: |
+            crates/gokyo-bridge/src/frb_generated.rs
+            crates/gokyo-bridge/src/lib.rs
+            apps/gokyo_flutter/lib/src/rust/
+          if-no-files-found: error
