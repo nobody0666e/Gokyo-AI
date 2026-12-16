@@ -197,7 +197,8 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                                     }
                                     Err(TrySendError::Disconnected(_)) => {
                                         worker_queued_deltas.fetch_sub(1, Ordering::AcqRel);
-                                        worker_queued_bytes.fetch_sub(delta_bytes, Ordering::AcqRel);
+                                        worker_queued_bytes
+                                            .fetch_sub(delta_bytes, Ordering::AcqRel);
                                         consumer_disconnected = true;
                                         worker_cancellation.cancel();
                                         Err(CoreError::Cancelled)
@@ -206,7 +207,8 @@ impl<R: LocalModelRuntime + 'static> GenerationSession<R> {
                                         // The reserved terminal slot makes this unreachable
                                         // unless the channel invariant is changed incorrectly.
                                         worker_queued_deltas.fetch_sub(1, Ordering::AcqRel);
-                                        worker_queued_bytes.fetch_sub(delta_bytes, Ordering::AcqRel);
+                                        worker_queued_bytes
+                                            .fetch_sub(delta_bytes, Ordering::AcqRel);
                                         queue_full = true;
                                         worker_cancellation.cancel();
                                         Err(CoreError::Cancelled)
