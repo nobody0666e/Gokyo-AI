@@ -1,6 +1,25 @@
 # Flutter ↔ Gokyo Core Integration Design
 
-Status: proposed implementation design (not implemented)
+Status: partially implemented. The Rust session/task slice exists; FFI and Flutter transport remain proposals.
+
+## Implementation status (2026-12-16)
+
+Implemented in the repository:
+- `gokyo-model-service::GenerationSession` shares the same runtime instance as `ModelLoadService`.
+- Each generation runs on a dedicated worker thread and supports cooperative cancellation.
+- The event channel is bounded by both delta count and UTF-8 bytes: at most 4,096 queued deltas, 65,536 bytes per delta, and 1 MiB of queued delta payload per task.
+- One channel slot is reserved for the terminal result, so a full delta queue does not consume the task's completion slot.
+- The coordinator validates request IDs, rejects events after completion, requires a completion event, and assigns monotonic sequence numbers to deltas.
+- Fake-runtime tests cover normal streaming, queue overflow, oversized deltas, request mismatch, missing completion, and service-to-session integration.
+
+Not yet implemented or verified:
+- The FFI crate and C ABI.
+- Dart worker-isolate client and Flutter inference UI.
+- A real licensed GGUF end-to-end smoke test.
+- A complete resident-memory/KV-cache budget.
+- Stable public ABI error codes and task IDs across the native boundary.
+
+The Rust session implementation is an internal application API, not yet the final C ABI contract.
 
 ## 1. Current repository baseline
 
@@ -9,10 +28,10 @@ The current repository contains these working pieces:
 - `gokyo-core` defines `CoreRequest`, `CoreResponse`, `ModelEvent`, cancellation, conversation validation, and a thread-based `ConversationTask`.
 - `gokyo-runtime-llama` contains a serialized `RuntimeActor` and an optional CPU-only llama.cpp adapter.
 - `gokyo-registry-store` persists model release metadata and review transitions.
-- `gokyo-model-service` gates loading on an approved registry release, verifies the artifact, forwards it to the runtime, and exposes a streaming-generation method.
+- `gokyo-model-service` gates loading on an approved registry release, verifies the artifact, forwards it to the runtime, exposes synchronous streaming, and now provides a bounded asynchronous `GenerationSession` API.
 - Flutter currently contains only an application shell. Its model-runtime card explicitly says that the runtime is not connected.
 
-This baseline does **not** establish end-to-end Flutter inference. The current conversation task accepts a `ModelAdapter`, while the model service exposes a separate `generate_stream` method. No adapter/session layer currently joins those contracts. There is also no Rust FFI crate or Flutter transport implementation.
+This baseline still does **not** establish end-to-end Flutter inference. The new `GenerationSession` joins the loaded model-service runtime to a bounded worker/event queue, but the older conversation task still accepts a `ModelAdapter`. There is no Rust FFI crate or Flutter transport implementation.
 
 ## 2. Recommended boundary
 
@@ -125,10 +144,20 @@ Reference: https://doc.rust-lang.org/std/sync/mpsc/index.html
 
 ## 5. Rust session/task integration
 
-Add a session coordinator between `gokyo-model-service` and the FFI layer.
+The first session coordinator slice is implemented in `crates/gokyo-model-service/src/session.rs`, with the service factory in `crates/gokyo-model-service/src/lib.rs`. It is not yet connected to FFI.
 
-Responsibilities:
+Implemented responsibilities:
 
+- Share the service's runtime instance with the generation session.
+- Validate `CoreRequest` before dispatch.
+- Run blocking inference on a dedicated worker thread.
+- Forward request-validated events into a bounded queue.
+- Apply queue count and byte limits, with an explicit overflow cancellation result.
+- Require one completion event and reject post-completion events.
+
+Remaining responsibilities:
+
+- Generate stable task IDs and retain a cancellation token per task at the FFI/session-manager boundary.
 - Own the model service and one selected loaded model for the first alpha slice.
 - Validate `CoreRequest` before dispatch.
 - Generate a unique task ID and retain a cancellation token per active task.
@@ -247,11 +276,11 @@ References:
 ## 10. Recommended implementation order
 
 1. **Stabilize current CI** and retain the passing formatting, Clippy, workspace, and Flutter checks.
-2. Add the Rust session/task coordinator with a bounded event queue and fake-runtime integration tests.
+2. **Completed first slice:** add the Rust generation session/task coordinator with bounded count/byte queues and fake-runtime integration tests. Remaining work: task-manager lifecycle and FFI ownership.
 3. Add the narrow versioned C ABI crate and its safety tests.
 4. Add the Dart FFI package and worker-isolate client.
 5. Connect Flutter model status, prompt, streaming output, and cancellation UI.
 6. Add a real, licensed GGUF smoke test and verify memory, cancellation, and unload/reload behavior.
 7. Only then enable broader platform packaging or GPU work.
 
-This document is an implementation proposal. None of the proposed FFI, session, Dart client, or Flutter inference UI should be considered implemented until corresponding source files and passing tests exist.
+This document mixes verified implementation status with the remaining proposal. The Rust session coordinator has source and fake-runtime tests, but it has not yet been confirmed by a CI run on its latest commits. The FFI, Dart client, and Flutter inference UI remain unimplemented.
