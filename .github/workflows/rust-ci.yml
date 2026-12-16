@@ -122,7 +122,7 @@ jobs:
           path = Path("crates/gokyo-bridge/src/lib.rs")
           source = path.read_text()
           declaration = "mod frb_generated;"
-          scoped = "#[allow(unsafe_code)]\\nmod frb_generated;"
+          scoped = "#[allow(unsafe_code)]\nmod frb_generated;"
           if scoped not in source:
               if declaration not in source:
                   raise SystemExit("FRB codegen did not inject its module declaration")
