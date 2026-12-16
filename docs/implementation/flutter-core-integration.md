@@ -21,6 +21,15 @@ Not yet implemented or verified:
 
 The Rust session implementation is an internal application API, not yet the final C ABI contract.
 
+A stable-ID task manager has since been added in `crates/gokyo-model-service/src/task_manager.rs`:
+- It assigns monotonically increasing nonzero `u64` task IDs.
+- It exposes blocking and non-blocking update retrieval, cooperative cancellation, task removal, and worker joining.
+- It distinguishes an empty poll from an unknown task and a disconnected worker.
+- The manager retains task handles until explicit removal; callers must remove completed or abandoned tasks to avoid unbounded task-map growth.
+- IDs are scoped to one manager instance and process lifetime. They are not persistent identifiers and must not be trusted without manager lookup.
+
+The task manager is ready to be wrapped by a future opaque C handle, but no C ABI or Dart binding exists yet.
+
 ## 1. Current repository baseline
 
 The current repository contains these working pieces:
