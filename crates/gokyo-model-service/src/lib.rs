@@ -237,7 +237,6 @@ mod tests {
             Err(ModelLoadError::Registry(StoreError::ModelNotApproved))
         ));
         assert!(loaded.lock().expect("loaded lock").is_none());
-        fs::remove_dir_all(path.parent().expect("test directory"))
-            .expect("remove test directory");
+        fs::remove_dir_all(path.parent().expect("test directory")).expect("remove test directory");
     }
 }
