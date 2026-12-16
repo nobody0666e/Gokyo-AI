@@ -11,9 +11,7 @@ use std::sync::mpsc::{RecvError, TryRecvError};
 use gokyo_core::CoreRequest;
 use gokyo_core::runtime::LocalModelRuntime;
 
-use crate::session::{
-    GenerationSession, GenerationTask, GenerationUpdate, SessionStartError,
-};
+use crate::session::{GenerationSession, GenerationTask, GenerationUpdate, SessionStartError};
 
 /// Opaque numeric identity for one generation task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,6 +21,13 @@ impl TaskId {
     /// Returns the stable numeric representation used by the native boundary.
     pub fn get(self) -> u64 {
         self.0
+    }
+
+    /// Reconstructs an ID received from the native boundary.
+    ///
+    /// Zero is reserved and never issued by this manager.
+    pub fn from_raw(value: u64) -> Option<Self> {
+        (value != 0).then_some(Self(value))
     }
 }
 
@@ -39,6 +44,7 @@ pub enum TaskManagerStartError {
 pub enum TaskManagerError {
     UnknownTask,
     LockPoisoned,
+    WorkerDisconnected,
     WorkerPanicked,
 }
 
@@ -92,7 +98,8 @@ impl<R: LocalModelRuntime + 'static> GenerationTaskManager<R> {
     /// Waits for the next update from a task.
     pub fn next_update(&self, id: TaskId) -> Result<GenerationUpdate, TaskManagerError> {
         let task = self.get_task(id)?;
-        task.recv().map_err(|_: RecvError| TaskManagerError::WorkerPanicked)
+        task.recv()
+            .map_err(|_: RecvError| TaskManagerError::WorkerDisconnected)
     }
 
     /// Checks for the next update without blocking.
