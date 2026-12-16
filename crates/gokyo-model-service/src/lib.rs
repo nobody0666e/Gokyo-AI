@@ -4,6 +4,8 @@
 //! It does not download models or authenticate reviewers; it only permits
 //! runtime loading after the registry's approval and local integrity gates pass.
 
+pub mod session;
+
 use std::path::Path;
 
 use gokyo_core::model::{CancellationToken, ModelEvent};
@@ -44,7 +46,7 @@ use gokyo_runtime_llama::{NativeLlamaEngine, RuntimeActor};
 impl ModelLoadService<RuntimeActor> {
     /// Creates the concrete CPU-only llama.cpp runtime.
     ///
-    /// The optional `native-llama` feature must be enabled. The staging
+    /// The optional native-llama feature must be enabled. The staging
     /// directory must already exist and be private to the application user.
     pub fn with_native_llama(
         registry: SqliteModelRegistry,
