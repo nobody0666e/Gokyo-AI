@@ -120,14 +120,28 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           path = Path("crates/gokyo-bridge/src/lib.rs")
-          source = path.read_text()
-          declaration = "mod frb_generated;"
-          scoped = "#[allow(unsafe_code)]\nmod frb_generated;"
-          if scoped not in source:
-              if declaration not in source:
-                  raise SystemExit("FRB codegen did not inject its module declaration")
-              source = source.replace(declaration, scoped, 1)
-              path.write_text(source)
+          lines = path.read_text().splitlines()
+          declaration_indexes = [
+              index for index, line in enumerate(lines)
+              if "mod frb_generated;" in line
+          ]
+          if not declaration_indexes:
+              raise SystemExit("FRB codegen did not inject its module declaration")
+
+          # Keep crate-level //! docs before all Rust items. FRB injects its
+          # module declaration at the top, so relocate it after that doc block.
+          declaration = lines.pop(declaration_indexes[0])
+          insert_at = 0
+          while insert_at < len(lines) and lines[insert_at].startswith("//!"):
+              insert_at += 1
+          if insert_at < len(lines) and not lines[insert_at].strip():
+              insert_at += 1
+
+          lines[insert_at:insert_at] = [
+              "#[allow(unsafe_code)]",
+              "mod frb_generated;",
+          ]
+          path.write_text("\n".join(lines) + "\n")
           PY
 
       - name: Verify generated outputs
