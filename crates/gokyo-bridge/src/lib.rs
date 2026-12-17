@@ -7,6 +7,7 @@
 
 #[allow(unsafe_code)]
 mod frb_generated;
+#[allow(unsafe_code)]
 use gokyo_core::{validate_request, CoreError, CoreRequest, RequestId};
 
 /// Public status snapshot safe to expose to the application UI.
