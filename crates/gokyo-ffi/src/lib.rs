@@ -6,7 +6,11 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::{c_char, CStr};
+#[cfg(feature = "native-llama")]
+use std::ffi::c_char;
+#[cfg(any(feature = "native-llama", test))]
+use std::ffi::CStr;
+#[cfg(any(feature = "native-llama", test))]
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
@@ -76,6 +80,7 @@ impl GokyoEvent {
         }
     }
 
+    #[cfg(any(feature = "native-llama", test))]
     fn with_bytes(kind: u32, sequence: u64, bytes: Vec<u8>, error_code: i32) -> Self {
         if bytes.is_empty() {
             return Self {
@@ -100,11 +105,13 @@ impl GokyoEvent {
     }
 }
 
+#[cfg(any(feature = "native-llama", test))]
 fn ffi_guard(operation: impl FnOnce() -> i32) -> i32 {
     catch_unwind(AssertUnwindSafe(operation)).unwrap_or(GOKYO_PANIC)
 }
 
-fn read_utf8(value: *const c_char) -> Result<String, i32> {
+#[cfg(any(feature = "native-llama", test))]
+fn read_utf8(value: *const std::ffi::c_char) -> Result<String, i32> {
     if value.is_null() {
         return Err(GOKYO_INVALID_ARGUMENT);
     }
