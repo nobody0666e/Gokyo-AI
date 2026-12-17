@@ -79,11 +79,15 @@ class GokyoNativeClient {
     }
 
     final requestId = _nextRequestId();
+    var cancelledBeforeStart = false;
     late final StreamController<String> controller;
     controller = StreamController<String>(
       onListen: () async {
         try {
           await start();
+          // Subscription cancellation can happen while the worker isolate and
+          // native service are starting. Do not launch work for a dead stream.
+          if (cancelledBeforeStart) return;
           _streams[requestId] = controller;
           _commands!.send(<String, Object?>{
             'op': 'generate',
@@ -92,11 +96,14 @@ class GokyoNativeClient {
             'input': input,
           });
         } catch (error, stackTrace) {
-          controller.addError(error, stackTrace);
-          await controller.close();
+          if (!cancelledBeforeStart) {
+            controller.addError(error, stackTrace);
+            await controller.close();
+          }
         }
       },
       onCancel: () {
+        cancelledBeforeStart = true;
         _streams.remove(requestId);
         _commands?.send(<String, Object?>{
           'op': 'cancel',
