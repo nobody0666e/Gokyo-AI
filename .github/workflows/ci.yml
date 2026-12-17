@@ -2,7 +2,7 @@ name: Core CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/flutter-rust-bridge-core]
   pull_request:
   workflow_dispatch:
 
