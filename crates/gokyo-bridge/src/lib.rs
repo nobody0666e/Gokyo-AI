@@ -5,6 +5,8 @@
 //! Generic model-worker handles remain Rust-only until a concrete runtime
 //! lifecycle is ready to expose safely.
 
+#[allow(unsafe_code)]
+mod frb_generated;
 use gokyo_core::{validate_request, CoreError, CoreRequest, RequestId};
 
 /// Public status snapshot safe to expose to the application UI.
