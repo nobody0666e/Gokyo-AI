@@ -456,6 +456,10 @@ mod tests {
             .start(request())
             .expect("start task");
 
+        // Let the producer finish before consuming anything so the queue
+        // overflow is deterministic rather than scheduler-dependent.
+        task.join().expect("worker did not panic");
+
         assert!(matches!(
             task.recv().expect("first delta"),
             GenerationUpdate::Delta { sequence: 0, .. }
@@ -467,7 +471,6 @@ mod tests {
                 result: Err(GenerationError::EventQueueFull),
             }
         );
-        task.join().expect("worker did not panic");
     }
 
     #[test]
