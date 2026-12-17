@@ -8,6 +8,13 @@ Future<BridgeStatus> loadNativeBridge() async {
   return getBridgeStatus();
 }
 
+Future<ValidatedRequest> validateNativeRequest({
+  required String requestId,
+  required String input,
+}) {
+  return validateRequest(requestId: requestId, input: input);
+}
+
 void main() {
   runApp(const GokyoApp());
 }
@@ -43,9 +50,14 @@ class GokyoHomePage extends StatefulWidget {
   const GokyoHomePage({
     super.key,
     this.loadBridge = loadNativeBridge,
+    this.validateRequest = validateNativeRequest,
   });
 
   final Future<BridgeStatus> Function() loadBridge;
+  final Future<ValidatedRequest> Function({
+    required String requestId,
+    required String input,
+  }) validateRequest;
 
   @override
   State<GokyoHomePage> createState() => _GokyoHomePageState();
@@ -53,6 +65,9 @@ class GokyoHomePage extends StatefulWidget {
 
 class _GokyoHomePageState extends State<GokyoHomePage> {
   late Future<BridgeStatus> _bridgeStatus;
+  final TextEditingController _requestController = TextEditingController();
+  bool _isValidating = false;
+  String? _validationMessage;
 
   @override
   void initState() {
@@ -60,10 +75,49 @@ class _GokyoHomePageState extends State<GokyoHomePage> {
     _bridgeStatus = widget.loadBridge();
   }
 
+  @override
+  void dispose() {
+    _requestController.dispose();
+    super.dispose();
+  }
+
   void _retryBridgeInitialization() {
     setState(() {
       _bridgeStatus = widget.loadBridge();
+      _validationMessage = null;
     });
+  }
+
+  Future<void> _validateInput() async {
+    final input = _requestController.text.trim();
+    if (input.isEmpty || _isValidating) return;
+
+    setState(() {
+      _isValidating = true;
+      _validationMessage = null;
+    });
+
+    try {
+      final result = await widget.validateRequest(
+        requestId: 'ui-${DateTime.now().microsecondsSinceEpoch}',
+        input: input,
+      );
+      if (!mounted) return;
+      setState(() {
+        _validationMessage = 'Validated by Rust Core: ${result.requestId}';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _validationMessage = 'Validation failed: $error';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isValidating = false;
+        });
+      }
+    }
   }
 
   @override
@@ -81,12 +135,12 @@ class _GokyoHomePageState extends State<GokyoHomePage> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const SizedBox(height: 24),
                 const Icon(
                   Icons.auto_awesome,
                   size: 56,
@@ -100,7 +154,7 @@ class _GokyoHomePageState extends State<GokyoHomePage> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'The Flutter application now checks the native Rust bridge.',
+                  'Flutter is connected to the typed Rust bridge API.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
@@ -187,6 +241,54 @@ class _GokyoHomePageState extends State<GokyoHomePage> {
                     );
                   },
                 ),
+                const SizedBox(height: 20),
+                Text(
+                  'Test a request through Rust Core',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _requestController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: 'Enter a short request...',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FutureBuilder<BridgeStatus>(
+                  future: _bridgeStatus,
+                  builder: (context, snapshot) {
+                    final ready = snapshot.hasData &&
+                        snapshot.data!.initialized &&
+                        !snapshot.hasError;
+                    return FilledButton.icon(
+                      onPressed: ready && !_isValidating ? _validateInput : null,
+                      icon: _isValidating
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.verified_outlined),
+                      label: Text(
+                        _isValidating ? 'Validating...' : 'Validate with Core',
+                      ),
+                    );
+                  },
+                ),
+                if (_validationMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _validationMessage!,
+                      key: const ValueKey('validation-result'),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
                 const Card(
                   child: ListTile(
                     leading: Icon(Icons.folder_outlined),
