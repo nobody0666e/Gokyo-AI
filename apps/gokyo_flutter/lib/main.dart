@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gokyo_flutter/src/rust/api.dart';
 import 'package:gokyo_flutter/src/rust/frb_generated.dart';
+import 'package:gokyo_flutter/src/rust/lib.dart';
 
 Future<BridgeStatus> loadNativeBridge() async {
   await RustLib.init();
