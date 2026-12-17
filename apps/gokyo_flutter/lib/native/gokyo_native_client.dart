@@ -28,17 +28,29 @@ class GokyoNativeClient {
   SendPort? _commands;
   Isolate? _isolate;
   Completer<void>? _ready;
+  Future<void>? _starting;
   int _requestCounter = 0;
   bool _closed = false;
+  bool _listening = false;
 
-  Future<void> start() async {
+  Future<void> start() {
     if (_closed) {
-      throw StateError('GokyoNativeClient is already closed.');
+      return Future<void>.error(
+        StateError('GokyoNativeClient is already closed.'),
+      );
     }
-    if (_commands != null) return;
+    if (_commands != null) return Future<void>.value();
+    return _starting ??= _startWorker().whenComplete(() {
+      _starting = null;
+    });
+  }
 
+  Future<void> _startWorker() async {
     _ready = Completer<void>();
-    _messages.listen(_handleWorkerMessage);
+    if (!_listening) {
+      _messages.listen(_handleWorkerMessage);
+      _listening = true;
+    }
     _isolate = await Isolate.spawn<List<Object?>>(
       _nativeWorkerMain,
       <Object?>[_messages.sendPort, libraryPath, registryPath, stagingRoot],
@@ -79,11 +91,13 @@ class GokyoNativeClient {
     }
 
     final requestId = _nextRequestId();
+    var listenCancelled = false;
     late final StreamController<String> controller;
     controller = StreamController<String>(
       onListen: () async {
         try {
           await start();
+          if (listenCancelled || _closed) return;
           _streams[requestId] = controller;
           _commands!.send(<String, Object?>{
             'op': 'generate',
@@ -92,11 +106,14 @@ class GokyoNativeClient {
             'input': input,
           });
         } catch (error, stackTrace) {
-          controller.addError(error, stackTrace);
-          await controller.close();
+          if (!listenCancelled && !controller.isClosed) {
+            controller.addError(error, stackTrace);
+            await controller.close();
+          }
         }
       },
       onCancel: () {
+        listenCancelled = true;
         _streams.remove(requestId);
         _commands?.send(<String, Object?>{
           'op': 'cancel',
