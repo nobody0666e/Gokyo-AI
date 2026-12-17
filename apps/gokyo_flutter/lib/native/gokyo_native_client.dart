@@ -136,6 +136,14 @@ class GokyoNativeClient {
     if (_closed) return;
     _closed = true;
 
+    // A concurrent start may still be waiting for the worker's ready message.
+    // Let it settle before closing the receive port or the worker can be orphaned.
+    try {
+      await _starting;
+    } catch (_) {
+      // Startup errors are reported by start(); close still releases resources.
+    }
+
     if (_commands != null) {
       try {
         await _sendRequest(<String, Object?>{'op': 'close'});
