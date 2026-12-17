@@ -1,4 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:gokyo_flutter/src/rust/api.dart';
+import 'package:gokyo_flutter/src/rust/frb_generated.dart';
+
+Future<BridgeStatus> loadNativeBridge() async {
+  await RustLib.init();
+  return getBridgeStatus();
+}
 
 void main() {
   runApp(const GokyoApp());
@@ -31,8 +38,32 @@ class GokyoApp extends StatelessWidget {
   }
 }
 
-class GokyoHomePage extends StatelessWidget {
-  const GokyoHomePage({super.key});
+class GokyoHomePage extends StatefulWidget {
+  const GokyoHomePage({
+    super.key,
+    this.loadBridge = loadNativeBridge,
+  });
+
+  final Future<BridgeStatus> Function() loadBridge;
+
+  @override
+  State<GokyoHomePage> createState() => _GokyoHomePageState();
+}
+
+class _GokyoHomePageState extends State<GokyoHomePage> {
+  late Future<BridgeStatus> _bridgeStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    _bridgeStatus = widget.loadBridge();
+  }
+
+  void _retryBridgeInitialization() {
+    setState(() {
+      _bridgeStatus = widget.loadBridge();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +86,11 @@ class GokyoHomePage extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.auto_awesome, size: 56, color: GokyoApp.gokyoRed),
+                const Icon(
+                  Icons.auto_awesome,
+                  size: 56,
+                  color: GokyoApp.gokyoRed,
+                ),
                 const SizedBox(height: 20),
                 Text(
                   'Gokyo AI Core Alpha',
@@ -64,24 +99,100 @@ class GokyoHomePage extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'The application shell is ready for the Core and model adapter integration.',
+                  'The Flutter application now checks the native Rust bridge.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 28),
-                const Card(
-                  child: ListTile(
-                    leading: Icon(Icons.memory, color: GokyoApp.gokyoBlue),
-                    title: Text('Model runtime'),
-                    subtitle: Text('Not connected yet'),
-                    trailing: Icon(Icons.circle_outlined, size: 12),
-                  ),
+                FutureBuilder<BridgeStatus>(
+                  future: _bridgeStatus,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Card(
+                        child: ListTile(
+                          leading: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          title: Text('Rust bridge'),
+                          subtitle: Text('Initializing native bridge...'),
+                        ),
+                      );
+                    }
+
+                    if (snapshot.hasError || !snapshot.hasData) {
+                      return Card(
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.link_off,
+                            color: GokyoApp.gokyoRed,
+                          ),
+                          title: const Text('Rust bridge unavailable'),
+                          subtitle: const Text(
+                            'Build the gokyo_bridge native library, then retry.',
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Retry bridge initialization',
+                            onPressed: _retryBridgeInitialization,
+                            icon: const Icon(Icons.refresh),
+                          ),
+                        ),
+                      );
+                    }
+
+                    final status = snapshot.requireData;
+                    return Card(
+                      child: ListTile(
+                        leading: Icon(
+                          status.initialized ? Icons.link : Icons.link_off,
+                          color: status.initialized
+                              ? GokyoApp.gokyoBlue
+                              : GokyoApp.gokyoRed,
+                        ),
+                        title: const Text('Rust bridge'),
+                        subtitle: Text(
+                          'Initialized • bridge v${status.bridgeVersion}',
+                        ),
+                        trailing: const Icon(
+                          Icons.circle,
+                          size: 10,
+                          color: GokyoApp.gokyoBlue,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                FutureBuilder<BridgeStatus>(
+                  future: _bridgeStatus,
+                  builder: (context, snapshot) {
+                    final connected =
+                        snapshot.hasData && snapshot.data!.runtimeConnected;
+                    return Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.memory,
+                          color: GokyoApp.gokyoBlue,
+                        ),
+                        title: const Text('Model runtime'),
+                        subtitle: Text(
+                          connected ? 'Connected' : 'Not connected yet',
+                        ),
+                        trailing: Icon(
+                          connected ? Icons.check_circle : Icons.circle_outlined,
+                          size: 16,
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const Card(
                   child: ListTile(
                     leading: Icon(Icons.folder_outlined),
                     title: Text('Projects'),
-                    subtitle: Text('Project workspace is under development'),
+                    subtitle: Text(
+                      'Project workspace is under development',
+                    ),
                   ),
                 ),
               ],
