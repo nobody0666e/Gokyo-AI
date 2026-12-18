@@ -31,21 +31,41 @@ class GokyoNativeClient {
   int _requestCounter = 0;
   bool _closed = false;
 
-  Future<void> start() async {
+  Future<void> start() {
     if (_closed) {
-      throw StateError('GokyoNativeClient is already closed.');
+      return Future<void>.error(
+        StateError('GokyoNativeClient is already closed.'),
+      );
     }
-    if (_commands != null) return;
+    if (_commands != null) return Future<void>.value();
 
+    // Multiple callers can request model loading and generation together.
+    // Share one startup future so they cannot create competing native workers.
+    return _starting ??= _startWorker();
+  }
+
+  Future<void>? _starting;
+
+  Future<void> _startWorker() async {
     _ready = Completer<void>();
     _messages.listen(_handleWorkerMessage);
-    _isolate = await Isolate.spawn<List<Object?>>(
-      _nativeWorkerMain,
-      <Object?>[_messages.sendPort, libraryPath, registryPath, stagingRoot],
-      debugName: 'gokyo-native-worker',
-      errorsAreFatal: true,
-    );
-    await _ready!.future;
+    try {
+      _isolate = await Isolate.spawn<List<Object?>>(
+        _nativeWorkerMain,
+        <Object?>[_messages.sendPort, libraryPath, registryPath, stagingRoot],
+        debugName: 'gokyo-native-worker',
+        errorsAreFatal: true,
+      );
+      await _ready!.future;
+    } catch (_) {
+      _isolate?.kill(priority: Isolate.immediate);
+      _isolate = null;
+      _commands = null;
+      _ready = null;
+      rethrow;
+    } finally {
+      _starting = null;
+    }
   }
 
   Future<void> loadModel({
