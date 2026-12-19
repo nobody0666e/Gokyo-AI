@@ -146,6 +146,18 @@ class GokyoNativeClient {
     if (_closed) return;
     _closed = true;
 
+    // If shutdown races with startup, wait until the worker has either
+    // published its command port or failed before closing the message port.
+    // Otherwise a late "ready" message can be lost and start() can hang.
+    final startup = _starting;
+    if (startup != null) {
+      try {
+        await startup;
+      } catch (_) {
+        // Startup failure already belongs to the caller of start().
+      }
+    }
+
     if (_commands != null) {
       try {
         await _sendRequest(<String, Object?>{'op': 'close'});
