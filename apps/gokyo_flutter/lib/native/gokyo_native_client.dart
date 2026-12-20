@@ -30,6 +30,7 @@ class GokyoNativeClient {
   Completer<void>? _ready;
   int _requestCounter = 0;
   bool _closed = false;
+  bool _messageListenerAttached = false;
 
   Future<void> start() {
     if (_closed) {
@@ -48,7 +49,13 @@ class GokyoNativeClient {
 
   Future<void> _startWorker() async {
     _ready = Completer<void>();
-    _messages.listen(_handleWorkerMessage);
+    // A ReceivePort's stream can only have one subscription. Keep that
+    // subscription alive across failed startup attempts so a retry can
+    // receive the next worker's ready/startupError message.
+    if (!_messageListenerAttached) {
+      _messages.listen(_handleWorkerMessage);
+      _messageListenerAttached = true;
+    }
     try {
       _isolate = await Isolate.spawn<List<Object?>>(
         _nativeWorkerMain,
