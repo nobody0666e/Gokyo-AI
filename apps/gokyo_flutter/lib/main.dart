@@ -31,8 +31,53 @@ class GokyoApp extends StatelessWidget {
   }
 }
 
-class GokyoHomePage extends StatelessWidget {
+class GokyoHomePage extends StatefulWidget {
   const GokyoHomePage({super.key});
+
+  @override
+  State<GokyoHomePage> createState() => _GokyoHomePageState();
+}
+
+class _GokyoHomePageState extends State<GokyoHomePage> {
+  final List<String> _projects = [];
+
+  Future<void> _createProject() async {
+    final nameController = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Create project'),
+        content: TextField(
+          controller: nameController,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Project name',
+            hintText: 'My first project',
+          ),
+          onSubmitted: (value) => Navigator.of(context).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(nameController.text),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    nameController.dispose();
+
+    final normalizedName = name?.trim();
+    if (normalizedName == null || normalizedName.isEmpty || !mounted) return;
+
+    setState(() {
+      _projects.add(normalizedName);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,46 +91,87 @@ class GokyoHomePage extends StatelessWidget {
           ),
         ],
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _createProject,
+        icon: const Icon(Icons.add),
+        label: const Text('New project'),
+      ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Padding(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: ListView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Icon(Icons.auto_awesome, size: 56, color: GokyoApp.gokyoRed),
-                const SizedBox(height: 20),
-                Text(
-                  'Gokyo AI Core Alpha',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall,
+            children: [
+              const Icon(
+                Icons.auto_awesome,
+                size: 56,
+                color: GokyoApp.gokyoRed,
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Gokyo AI Core Alpha',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Your workspace for AI-powered projects.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 28),
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.memory, color: GokyoApp.gokyoBlue),
+                  title: Text('Model runtime'),
+                  subtitle: Text('Not connected yet'),
+                  trailing: Icon(Icons.circle_outlined, size: 12),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  'The application shell is ready for the Core and model adapter integration.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 28),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Projects',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  Text(
+                    '${_projects.length}',
+                    key: const ValueKey('project-count'),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_projects.isEmpty)
                 const Card(
-                  child: ListTile(
-                    leading: Icon(Icons.memory, color: GokyoApp.gokyoBlue),
-                    title: Text('Model runtime'),
-                    subtitle: Text('Not connected yet'),
-                    trailing: Icon(Icons.circle_outlined, size: 12),
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        Icon(Icons.folder_open_outlined, size: 36),
+                        SizedBox(height: 12),
+                        Text('No projects yet'),
+                        SizedBox(height: 4),
+                        Text('Create a project to start your workspace.'),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                ..._projects.map(
+                  (project) => Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.folder_outlined),
+                      title: Text(project),
+                      subtitle: const Text('Created in this session'),
+                    ),
                   ),
                 ),
-                const Card(
-                  child: ListTile(
-                    leading: Icon(Icons.folder_outlined),
-                    title: Text('Projects'),
-                    subtitle: Text('Project workspace is under development'),
-                  ),
-                ),
-              ],
-            ),
+              const SizedBox(height: 88),
+            ],
           ),
         ),
       ),
