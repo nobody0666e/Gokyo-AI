@@ -42,19 +42,19 @@ class _GokyoHomePageState extends State<GokyoHomePage> {
   final List<String> _projects = [];
 
   Future<void> _createProject() async {
-    final nameController = TextEditingController();
+    var projectName = '';
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Create project'),
         content: TextField(
-          controller: nameController,
           autofocus: true,
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
             labelText: 'Project name',
             hintText: 'My first project',
           ),
+          onChanged: (value) => projectName = value,
           onSubmitted: (value) => Navigator.of(context).pop(value),
         ),
         actions: [
@@ -63,13 +63,12 @@ class _GokyoHomePageState extends State<GokyoHomePage> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(nameController.text),
+            onPressed: () => Navigator.of(context).pop(projectName),
             child: const Text('Create'),
           ),
         ],
       ),
     );
-    nameController.dispose();
 
     final normalizedName = name?.trim();
     if (normalizedName == null || normalizedName.isEmpty || !mounted) return;
