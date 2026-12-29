@@ -32,6 +32,21 @@ void main() {
     expect(find.text('1'), findsOneWidget);
   });
 
+  testWidgets('trims whitespace around project names', (tester) async {
+    await tester.pumpWidget(const GokyoApp());
+
+    await tester.tap(find.text('New project'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '  Game prototype  ');
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Game prototype'), findsOneWidget);
+    expect(find.text('  Game prototype  '), findsNothing);
+    expect(find.text('1'), findsOneWidget);
+  });
+
   testWidgets('does not create a project with an empty name', (tester) async {
     await tester.pumpWidget(const GokyoApp());
 
