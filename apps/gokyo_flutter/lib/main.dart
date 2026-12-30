@@ -71,7 +71,12 @@ class _GokyoHomePageState extends State<GokyoHomePage> {
     );
 
     final normalizedName = name?.trim();
-    if (normalizedName == null || normalizedName.isEmpty || !mounted) return;
+    if (normalizedName == null ||
+        normalizedName.isEmpty ||
+        !mounted ||
+        _projects.contains(normalizedName)) {
+      return;
+    }
 
     setState(() {
       _projects.add(normalizedName);
