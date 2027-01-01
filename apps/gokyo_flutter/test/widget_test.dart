@@ -59,6 +59,25 @@ void main() {
     expect(find.text('0'), findsOneWidget);
   });
 
+  testWidgets('does not create project names that differ only by case', (tester) async {
+    await tester.pumpWidget(const GokyoApp());
+
+    Future<void> createProject(String name) async {
+      await tester.tap(find.text('New project'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), name);
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+    }
+
+    await createProject('Game prototype');
+    await createProject('game prototype');
+
+    expect(find.text('Game prototype'), findsOneWidget);
+    expect(find.text('game prototype'), findsNothing);
+    expect(find.text('1'), findsOneWidget);
+  });
+
   testWidgets('does not create duplicate project names', (tester) async {
     await tester.pumpWidget(const GokyoApp());
 
