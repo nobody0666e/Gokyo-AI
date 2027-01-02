@@ -74,7 +74,9 @@ class _GokyoHomePageState extends State<GokyoHomePage> {
     if (normalizedName == null ||
         normalizedName.isEmpty ||
         !mounted ||
-        _projects.contains(normalizedName)) {
+        _projects.any(
+          (project) => project.toLowerCase() == normalizedName.toLowerCase(),
+        )) {
       return;
     }
 
